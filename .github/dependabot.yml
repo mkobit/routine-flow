@@ -1,5 +1,14 @@
 version: 2
 updates:
+  - package-ecosystem: "docker"
+    directory: "/e2e/openshell"
+    schedule:
+      interval: "weekly"
+    labels:
+      - "dependencies"
+    commit-message:
+      prefix: "deps"
+      include: "scope"
   - package-ecosystem: "bun"
     directory: "/"
     schedule:
