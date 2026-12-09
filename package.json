@@ -56,9 +56,9 @@
     "typescript-eslint": "^8.73.0"
   },
   "dependencies": {
-    "obsidian": "1.14.4",
-    "remeda": "^2.62.2",
-    "temporal-polyfill": "^1.0.8",
+    "obsidian": "1.16.0",
+    "remeda": "^2.62.4",
+    "temporal-polyfill": "^1.0.9",
     "zod": "^4.6.7"
   },
   "overrides": {
