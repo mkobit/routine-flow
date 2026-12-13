@@ -27,25 +27,19 @@ function dispatchAction(page: Page, action: EngineAction): Promise<unknown> {
  * dismisses the modal, so awaiting it here would deadlock the test against
  * itself.
  *
- * Dispatches 'pause' before the loop so the plugin's real TimerTicker
- * (window.setInterval(..., 1000), running the whole time status is
- * 'running') stops for the loop's duration -- otherwise a real wall-clock
- * tick can land on one of the loop's AWAITED dispatches instead of the
- * deliberately-unawaited final one, hanging this call until Playwright's
- * test timeout (flow-gu1.39). The reducer's 'tick' case only reads
- * `remaining`, not `status`, so simulated ticks still decrement normally
- * while paused.
+ * Stop the background TimerTicker first so a wall-clock tick cannot race
+ * with the dispatch, then dispatch one tick for the full remaining duration
+ * while status is still 'running'.
  */
 async function completeFocusPhase(page: Page): Promise<void> {
-  await dispatchAction(page, { type: 'pause' })
-  await evaluateObsidian(page, async (app, args: { pluginId: typeof PLUGIN_ID }) => {
-    const store = app.plugins.plugins[args.pluginId]!.store
-    const remainingSeconds = store.getState().remaining?.total({ unit: 'seconds' }) ?? 0
-    for (let i = 0; i < remainingSeconds; i += 1) {
-      await store.dispatch({ type: 'tick' })
+  await evaluateObsidian(page, (app, args: { pluginId: typeof PLUGIN_ID }) => {
+    const plugin = app.plugins.plugins[args.pluginId]!
+    plugin.ticker.stop()
+    const remaining = plugin.store.getState().remaining
+    if (remaining !== null) {
+      void plugin.store.dispatch({ type: 'tick', elapsed: remaining })
     }
   }, { pluginId: PLUGIN_ID })
-  void dispatchAction(page, { type: 'tick' })
 }
 
 function readSessionsValue(page: Page): Promise<unknown> {

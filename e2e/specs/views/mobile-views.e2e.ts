@@ -32,19 +32,18 @@ function dispatchAction(page: Page, action: EngineAction): Promise<unknown> {
 }
 
 /**
- * Completes the running focus phase by stepping simulated ticks.
- * The final tick triggers the write-back modal and is not awaited to prevent deadlocking.
+ * Completes the running focus phase by dispatching a single elapsed tick.
+ * The dispatch triggers the write-back modal and is not awaited to prevent deadlocking.
  */
 async function completeFocusPhase(page: Page): Promise<void> {
-  await dispatchAction(page, { type: 'pause' })
-  await evaluateObsidian(page, async (app, args: { pluginId: typeof PLUGIN_ID }) => {
-    const store = app.plugins.plugins[args.pluginId]!.store
-    const remainingSeconds = store.getState().remaining?.total({ unit: 'seconds' }) ?? 0
-    for (let i = 0; i < remainingSeconds; i += 1) {
-      await store.dispatch({ type: 'tick' })
+  await evaluateObsidian(page, (app, args: { pluginId: typeof PLUGIN_ID }) => {
+    const plugin = app.plugins.plugins[args.pluginId]!
+    plugin.ticker.stop()
+    const remaining = plugin.store.getState().remaining
+    if (remaining !== null) {
+      void plugin.store.dispatch({ type: 'tick', elapsed: remaining })
     }
   }, { pluginId: PLUGIN_ID })
-  void dispatchAction(page, { type: 'tick' })
 }
 
 function readSessionsValue(page: Page, taskPath: string = WRITE_BACK_TASK_PATH): Promise<unknown> {

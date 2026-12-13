@@ -57,15 +57,14 @@ function pointFocusOnCompleteAt(page: Page, name: HookName): Promise<void> {
  * of deliberately left to settle later.
  */
 async function completeFocusPhase(page: Page): Promise<void> {
-  await dispatchAction(page, { type: 'pause' })
   await evaluateObsidian(page, async (app, args: { pluginId: typeof PLUGIN_ID }) => {
-    const store = app.plugins.plugins[args.pluginId]!.store
-    const remainingSeconds = store.getState().remaining?.total({ unit: 'seconds' }) ?? 0
-    for (let i = 0; i < remainingSeconds; i += 1) {
-      await store.dispatch({ type: 'tick' })
+    const plugin = app.plugins.plugins[args.pluginId]!
+    plugin.ticker.stop()
+    const remaining = plugin.store.getState().remaining
+    if (remaining !== null) {
+      await plugin.store.dispatch({ type: 'tick', elapsed: remaining })
     }
   }, { pluginId: PLUGIN_ID })
-  await dispatchAction(page, { type: 'tick' })
 }
 
 function readFrontmatterValue(page: Page, filePath: string, property: string): Promise<unknown> {
