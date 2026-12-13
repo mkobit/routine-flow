@@ -16,19 +16,13 @@ concurrency:
 jobs:
   verify:
     name: Verify actions lockfile
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     timeout-minutes: 5
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
 
-      - name: Install gh-actions-lock
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh extension install github/gh-actions-lock --pin v0.4.0
-
-      - name: Verify actions.lock
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh actions-lock --verify
+      - uses: github/gh-actions-lock@verify/v0.5.1
