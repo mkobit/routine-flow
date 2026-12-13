@@ -26,6 +26,11 @@ export interface QueueFilterCandidate extends BaseQueryEntry {
   readonly getValue: (propId: BasesPropertyId) => { toString: () => string } | null
 }
 
+export interface FilterQueueCandidatesOptions {
+  readonly statusProperty?: string
+  readonly includeDeferred?: boolean
+}
+
 /**
  * Resolves which property/value a phase's queue filters on (phase.queryFilter, or isFocus -> propId/targetVal
  * fallback) and applies it to `candidates`, returning only the matching entries.
@@ -35,7 +40,7 @@ export function filterQueueCandidates(
   config: QueueFilterConfigSource | undefined,
   candidates: readonly QueueFilterCandidate[],
   now?: Temporal.Instant | (() => Temporal.Instant),
-  options?: { readonly statusProperty?: string },
+  options?: FilterQueueCandidatesOptions,
 ): BaseQueryEntry[] {
   const isFocus = phase.kind === FOCUS_PHASE_KIND || phase.kind === SELECTOR_PHASE_KIND || phase.kind === 'review'
   const targetValFallback = isFocus ? 'work' : 'break'
@@ -49,11 +54,12 @@ export function filterQueueCandidates(
     = phase.queryFilter?.value
       ?? (isFocus ? config?.get('focusValue') : config?.get('breakValue'))
   const targetVal = typeof rawTargetVal === 'string' && rawTargetVal ? rawTargetVal : targetValFallback
-  const evaluationTime = resolveNow(now)
+  const includeDeferred = options?.includeDeferred ?? false
+  const evaluationTime = includeDeferred ? undefined : resolveNow(now)
 
   return candidates
     .filter((candidate) => {
-      if (isDeferredInFuture(candidate.frontmatter, evaluationTime, options?.statusProperty)) {
+      if (evaluationTime !== undefined && isDeferredInFuture(candidate.frontmatter, evaluationTime, options?.statusProperty)) {
         return false
       }
       const valObj = candidate.getValue(propId)
