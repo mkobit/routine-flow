@@ -2,6 +2,12 @@ import { describe, expect, test } from 'bun:test'
 import { TaskSourceIdSchema } from '../../src/domain/queue/task-source'
 import { FallbackTaskSourceManager } from '../../src/adapters/obsidian/bases/fallback-task-sources'
 import { createTaskSourceRegistry } from '../../src/timer/task-source-registry'
+import { resolveActiveFilePath } from '../../src/timer/queue-advance'
+import { EngineStore } from '../../src/timer/store'
+import { PhaseGraphSchema } from '../../src/domain/phase/phase-graph'
+import { PhaseSchema } from '../../src/domain/phase/phase'
+import { HookNameSchema, HookReferenceSchema } from '../../src/domain/hook/hook-reference'
+import type { HookContext, HookRegistry } from '../../src/domain/hook/hook'
 
 const focusId = TaskSourceIdSchema.parse('focus-queue')
 const breakId = TaskSourceIdSchema.parse('break-queue')
@@ -150,5 +156,85 @@ describe('FallbackTaskSourceManager', () => {
       'tasks/b.md',
       'tasks/a.md',
     ])
+  })
+
+  test('renaming the active second task in a fallback source preserves it and passes newPath to completion hooks', async () => {
+    const registry = createTaskSourceRegistry()
+    const manager = new FallbackTaskSourceManager(registry)
+
+    manager.retainIfUnprovided(focusId, {
+      entries: [
+        { path: 'tasks/a.md', basename: 'a', frontmatter: undefined },
+        { path: 'tasks/b.md', basename: 'b', frontmatter: undefined },
+      ],
+    })
+
+    let recordedContexts: readonly HookContext[] = []
+    const hookRegistry: HookRegistry = {
+      resolve: name => name === 'record'
+        ? async (context) => {
+          recordedContexts = [...recordedContexts, context]
+          return []
+        }
+        : undefined,
+    }
+
+    const graph = PhaseGraphSchema.parse({
+      id: 'rename-test',
+      name: 'Rename test',
+      phases: [
+        PhaseSchema.parse({
+          id: 'focus',
+          label: 'Focus',
+          kind: 'focus',
+          duration: Temporal.Duration.from({ seconds: 10 }),
+          taskSourceId: focusId,
+          completionPolicy: null,
+          notification: null,
+          logTarget: { kind: 'activeItem' },
+          onEnter: null,
+          onComplete: HookReferenceSchema.parse({ name: HookNameSchema.parse('record'), params: {} }),
+          onSkip: null,
+          onExit: null,
+        }),
+        PhaseSchema.parse({
+          id: 'break',
+          label: 'Break',
+          kind: 'break',
+          duration: Temporal.Duration.from({ seconds: 5 }),
+          taskSourceId: null,
+          completionPolicy: null,
+          notification: null,
+          logTarget: { kind: 'activeItem' },
+          onEnter: null,
+          onComplete: null,
+          onSkip: null,
+          onExit: null,
+        }),
+      ],
+      transitions: [
+        { fromPhaseId: 'focus', toPhaseId: 'break', condition: { kind: 'always' } },
+        { fromPhaseId: 'break', toPhaseId: 'focus', condition: { kind: 'always' } },
+      ],
+    })
+
+    const store = new EngineStore(graph, { taskSourceRegistry: registry, hookRegistry })
+    await store.dispatch({ type: 'start', filePath: 'tasks/b.md' })
+
+    const renamed = manager.handleFileRenamed('tasks/b.md', 'tasks/b-renamed.md', 'b-renamed')
+    expect(renamed).toBe(true)
+
+    const queuePaths = registry.resolve(focusId)?.getQueue().map(i => i.sourcePath) ?? []
+    const resolved = resolveActiveFilePath(store.getState().activeFilePath, queuePaths, {
+      oldPath: 'tasks/b.md',
+      newPath: 'tasks/b-renamed.md',
+    })
+    expect(resolved).toBe('tasks/b-renamed.md')
+
+    await store.dispatch({ type: 'set-active-file', filePath: resolved })
+    await store.dispatch({ type: 'finish-phase' })
+
+    expect(recordedContexts).toHaveLength(1)
+    expect(recordedContexts[0]?.activeFilePath).toBe('tasks/b-renamed.md')
   })
 })

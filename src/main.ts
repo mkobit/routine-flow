@@ -187,7 +187,10 @@ export default class RoutineFlowPlugin extends Plugin {
       this.app.vault.on('rename', (file, oldPath) => {
         const basename = file instanceof TFile ? file.basename : file.name
         if (this.fallbackTaskSources.handleFileRenamed(oldPath, file.path, basename)) {
-          this.syncAfterFallbackChange()
+          this.syncAfterFallbackChange({ oldPath, newPath: file.path })
+        }
+        else if (this.store.getState().activeFilePath === oldPath) {
+          void this.store.dispatch({ type: 'set-active-file', filePath: file.path })
         }
       }),
     )
@@ -371,13 +374,13 @@ export default class RoutineFlowPlugin extends Plugin {
     this.statusBarItem.unload()
   }
 
-  private syncAfterFallbackChange(): void {
+  private syncAfterFallbackChange(renamedPath?: { readonly oldPath: string, readonly newPath: string }): void {
     const state = this.store.getState()
     const phase = findPhaseById(this.store.getGraph(), state.currentPhaseId)
     if (phase !== undefined && phase.taskSourceId !== null) {
       const queuePaths = this.taskSourceRegistry.resolve(phase.taskSourceId)?.getQueue().map(i => i.sourcePath)
       if (queuePaths !== undefined) {
-        const resolved = resolveActiveFilePath(state.activeFilePath, queuePaths)
+        const resolved = resolveActiveFilePath(state.activeFilePath, queuePaths, renamedPath)
         if (resolved !== state.activeFilePath) {
           void this.store.dispatch({ type: 'set-active-file', filePath: resolved })
         }
