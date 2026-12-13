@@ -2737,5 +2737,158 @@ describe('Timer view decomposition', () => {
         nowSpy.mockRestore()
       }
     })
+
+    test('RoutineTimerView selects remaining task after single onDataUpdated removes active task without resetting elapsed time', async () => {
+      const { EngineStore } = await import('../../src/timer/store')
+      const { createTaskSourceRegistry } = await import('../../src/timer/task-source-registry')
+      const { DEFAULT_PHASE_GRAPH } = await import('../../src/timer/phase-graph-query')
+
+      const registry = createTaskSourceRegistry()
+      const store = new EngineStore(DEFAULT_PHASE_GRAPH, {
+        taskSourceRegistry: registry,
+      })
+
+      const frontmatters: Record<string, Record<string, unknown>> = {
+        'Tasks/Alpha.md': { 'routine-status': 'pending', 'routine-priority': 1 },
+        'Tasks/Beta.md': { 'routine-status': 'pending', 'routine-priority': 2 },
+      }
+      const mockApp = {
+        vault: {
+          getFiles: () => [],
+          getMarkdownFiles: () => [],
+          getFileByPath: () => null,
+        },
+        metadataCache: {
+          getFileCache: (file: { readonly path: string }) => ({ frontmatter: frontmatters[file.path] }),
+        },
+        renderContext: { isMockRenderContext: true },
+      }
+      const mockPlugin = {
+        app: mockApp,
+        store,
+        settings: {
+          progressMeterStyle: 'radial' as const,
+          statusProperty: 'routine-status',
+          doneStatusValue: 'done',
+        },
+        taskSourceRegistry: registry,
+        formulaPredicateRegistry: { get: () => undefined },
+        activateView: async () => {},
+      }
+
+      const containerEl = new MockElement()
+      // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- mock view creation
+      const timerView = new RoutineTimerViewClass({} as unknown as QueryController, asElement(containerEl), mockPlugin as unknown as RoutineFlowPlugin)
+      const alphaEntry = {
+        file: { path: 'Tasks/Alpha.md', basename: 'Alpha' },
+        getValue: (propId: BasesPropertyId) => (propId === 'note.type' ? makeMockValue('work').value : null),
+      }
+      const betaEntry = {
+        file: { path: 'Tasks/Beta.md', basename: 'Beta' },
+        getValue: (propId: BasesPropertyId) => (propId === 'note.type' ? makeMockValue('work').value : null),
+      }
+
+      Reflect.set(timerView, 'config', {
+        get: () => undefined,
+        getAsPropertyId: () => null,
+        getSort: () => [],
+        getOrder: () => [],
+        getDisplayName: (propId: BasesPropertyId) => propId,
+      })
+      Reflect.set(timerView, 'data', { data: [alphaEntry, betaEntry] })
+
+      timerView.onload()
+      timerView.onDataUpdated()
+
+      await store.dispatch({ type: 'start', filePath: 'Tasks/Alpha.md' })
+      await store.dispatch({ type: 'tick', elapsed: Temporal.Duration.from({ seconds: 10 }) })
+      const remainingBeforeUpdate = store.getState().remaining?.toString()
+      expect(store.getState().activeFilePath).toBe('Tasks/Alpha.md')
+      expect(remainingBeforeUpdate).toBe('PT24M50S')
+
+      // Remove the active task from the Base query and trigger a single onDataUpdated()
+      Reflect.set(timerView, 'data', { data: [betaEntry] })
+      timerView.onDataUpdated()
+      await new Promise(resolve => setTimeout(resolve, 0))
+
+      expect(store.getState().activeFilePath).toBe('Tasks/Beta.md')
+      expect(store.getState().remaining?.toString()).toBe(remainingBeforeUpdate)
+      expect(store.getState().queueExhausted).toBe(false)
+      expect(findAllDescendants(containerEl, 'routine-task-name').map(el => el.getText())).toEqual(['Beta'])
+      const activeItems = findAllDescendants(containerEl, 'is-active-task')
+      expect(activeItems).toHaveLength(1)
+      expect(findAllDescendants(activeItems[0]!, 'routine-task-name').map(el => el.getText())).toEqual(['Beta'])
+    })
+
+    test('RoutineTimerView clears activeFilePath and marks queue exhausted when last task is removed in onDataUpdated', async () => {
+      const { EngineStore } = await import('../../src/timer/store')
+      const { createTaskSourceRegistry } = await import('../../src/timer/task-source-registry')
+      const { DEFAULT_PHASE_GRAPH } = await import('../../src/timer/phase-graph-query')
+
+      const registry = createTaskSourceRegistry()
+      const store = new EngineStore(DEFAULT_PHASE_GRAPH, {
+        taskSourceRegistry: registry,
+      })
+
+      const frontmatters: Record<string, Record<string, unknown>> = {
+        'Tasks/Only.md': { 'routine-status': 'pending', 'routine-priority': 1 },
+      }
+      const mockApp = {
+        vault: {
+          getFiles: () => [],
+          getMarkdownFiles: () => [],
+          getFileByPath: () => null,
+        },
+        metadataCache: {
+          getFileCache: (file: { readonly path: string }) => ({ frontmatter: frontmatters[file.path] }),
+        },
+        renderContext: { isMockRenderContext: true },
+      }
+      const mockPlugin = {
+        app: mockApp,
+        store,
+        settings: {
+          progressMeterStyle: 'radial' as const,
+          statusProperty: 'routine-status',
+          doneStatusValue: 'done',
+        },
+        taskSourceRegistry: registry,
+        formulaPredicateRegistry: { get: () => undefined },
+        activateView: async () => {},
+      }
+
+      const containerEl = new MockElement()
+      // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- mock view creation
+      const timerView = new RoutineTimerViewClass({} as unknown as QueryController, asElement(containerEl), mockPlugin as unknown as RoutineFlowPlugin)
+      const onlyEntry = {
+        file: { path: 'Tasks/Only.md', basename: 'Only' },
+        getValue: (propId: BasesPropertyId) => (propId === 'note.type' ? makeMockValue('work').value : null),
+      }
+
+      Reflect.set(timerView, 'config', {
+        get: () => undefined,
+        getAsPropertyId: () => null,
+        getSort: () => [],
+        getOrder: () => [],
+        getDisplayName: (propId: BasesPropertyId) => propId,
+      })
+      Reflect.set(timerView, 'data', { data: [onlyEntry] })
+
+      timerView.onload()
+      timerView.onDataUpdated()
+
+      await store.dispatch({ type: 'start', filePath: 'Tasks/Only.md' })
+      expect(store.getState().activeFilePath).toBe('Tasks/Only.md')
+
+      // Remove the last task from the Base query and trigger a single onDataUpdated()
+      Reflect.set(timerView, 'data', { data: [] })
+      timerView.onDataUpdated()
+      await new Promise(resolve => setTimeout(resolve, 0))
+
+      expect(store.getState().activeFilePath).toBeNull()
+      expect(store.getState().queueExhausted).toBe(true)
+      expect(findAllDescendants(containerEl, 'routine-task-name')).toEqual([])
+      expect(findAllDescendants(containerEl, 'is-queue-exhausted')).toHaveLength(1)
+    })
   })
 })
