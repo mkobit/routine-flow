@@ -3,26 +3,30 @@
 Design specification for Beads spike `flow-vov2`.
 This document defines a reusable "walk the app" screenshot and UX comparison workflow that runs in an isolated OpenShell MicroVM guest and supports multiple Obsidian plugin repositories (`routine-flow` and `bases-chartkit`).
 
-## 1. Dual-ref baseline vs. candidate runner
+## 1. Agent-controlled directory comparison runner
 
 ### Execution model
 
-One orchestrator invocation runs a single repository walkthrough specification against two targets:
+One orchestrator invocation compares **two plain directories** inside **one disposable OpenShell guest**:
 
-- **Baseline (`before`)**: a Git ref such as `main` or a commit SHA.
-- **Candidate (`after`)**: a Git ref, a feature branch, a worktree commit, or the current uncommitted working tree.
+- **Baseline (`before`)**: a directory containing the baseline version (for example from a Git worktree, a `jj` workspace, a built plugin folder, or a prerelease bundle).
+- **Candidate (`after`)**: a directory containing the candidate version to test.
 
-The runner executes both targets sequentially inside one disposable OpenShell sandbox under identical software rendering (`weston` headless Wayland kiosk compositor at `2560x1440` with Chromium `--disable-gpu`, `--disable-gpu-compositing`, `--disable-software-rasterizer`, and `--disable-gpu-sandbox` flags, matching `e2e/fixtures/obsidian.ts` and `e2e/openshell/test.sh`).
-Running both targets in the same guest image version and Obsidian pin eliminates host display variance and ensures pixel diffs reflect plugin changes rather than environment drift.
+Using two plain directories removes all Git coupling (`git bundle`, temporary `GIT_INDEX_FILE`, or branch/ref assumptions) so the workflow works regardless of VCS.
+Running both targets inside **one** isolated OpenShell sandbox avoids two-guest coordinator overhead while keeping the host and other sandboxes isolated.
 
-### Build location: `git-bundle` mode only for v1
+An agent drives the comparison using skill guidance (Section 5):
 
-Version 1 commits to **`git-bundle` mode only** (no host-prebuilt artifact upload):
+1. Start Obsidian under `weston` headless Wayland kiosk (`2560x1440`, with Chromium `--disable-gpu`, `--disable-gpu-compositing`, `--disable-software-rasterizer`, and `--disable-gpu-sandbox` flags from `e2e/fixtures/obsidian.ts` and `e2e/openshell/test.sh`) against `before/` and `after/` sequentially (or on separate ephemeral CDP ports when side-by-side interactive probing is needed).
+2. Execute matching walkthrough actions across both targets.
+3. Capture PNG screenshots, accessibility/DOM snapshots, and console/page errors into `/var/tmp/walk-out/`.
+4. Cleanly close Obsidian and Weston resources before exiting.
 
-- The host exports a `git bundle` for the baseline ref (`before.bundle`) and a second bundle for the candidate ref (`after.bundle`). For an uncommitted working tree, the host builds a synthetic commit object using a temporary `GIT_INDEX_FILE` that respects `.gitignore` without touching `HEAD` or the working tree, then bundles that SHA.
-- Inside the guest, `walk.sh` verifies both bundles with `git bundle verify`, unpacks each into a separate directory under `/var/tmp/` (`/var/tmp/walk-before` and `/var/tmp/walk-after`), runs `bun install --frozen-lockfile` (sharing a warm `BUN_INSTALL_CACHE_DIR` under `/var/tmp/bun-cache`), and runs `bun run build` (`main.js`, `manifest.json`, `styles.css`).
-- After `before` captures finish, `walk.sh` deletes `/var/tmp/walk-before` before unpacking or building `after` to conserve MicroVM disk and tmpfs space.
-- Benefit: zero dependence on host `node_modules`, zero `.gitignore` upload leaks, and every comparison builds cleanly from source inside the guest.
+### Build and cleanup inside the guest
+
+- Inside the guest, `walk.sh` receives `/var/tmp/walk-in/before` and `/var/tmp/walk-in/after` (each either a source directory needing `bun install --frozen-lockfile && bun run build`, or an already-built plugin directory with `main.js`, `manifest.json`, and `styles.css`).
+- When building from source, both targets share a warm `BUN_INSTALL_CACHE_DIR` under `/var/tmp/bun-cache`.
+- After `before` captures finish in sequential mode, `walk.sh` removes `/var/tmp/walk-before` working/build artifacts before preparing `after` to conserve MicroVM disk and tmpfs space.
 
 ### Matrix: themes, viewports, and multi-window handling
 
@@ -67,11 +71,10 @@ Inspection of `openshell --help`, `openshell sandbox --help`, and `openshell-cli
 
 Do **not** use `--no-keep` for walkthrough comparisons. Instead, use the `--detach` + `exec` + `download` + `delete` pattern established in `chezmoi/docs/openshell-bootstrap.md`, with `sleep infinity`:
 
-1. **Host prepares inputs in a private temp directory (`umask 077`)**:
-   - Create `before.bundle` from the baseline ref: `git bundle create "$tmp/before.bundle" "$BASELINE_REF"`.
-   - Create `after.bundle` from the candidate ref (or synthetic index commit if working tree is dirty).
-   - Copy the host's candidate `e2e/openshell/walk.sh` into `$tmp/inputs/walk.sh`.
-2. **Host creates a disposable detached sandbox**:
+1. **Host stages two plain directories**:
+   - The caller provides two directory paths (`--before <dir>` and `--after <dir>`), which can come from worktrees, `jj` workspaces, unpacked prerelease archives, or any local directory.
+   - Staging excludes heavy local artifacts (such as `node_modules` and `.obsidian-cache`) before upload unless prebuilt mode is used.
+2. **Host creates one disposable detached sandbox**:
    ```bash
    openshell sandbox create -g openshell-microvm \
      --name "$sandbox_name" \
@@ -82,23 +85,28 @@ Do **not** use `--no-keep` for walkthrough comparisons. Instead, use the `--deta
      -- sleep infinity
    ```
    Register a host `trap cleanup EXIT INT TERM` handler that always runs `openshell sandbox delete -g openshell-microvm "$sandbox_name"` and removes temporary host staging files.
-3. **Host uploads inputs**:
+3. **Host uploads `before/`, `after/`, and the candidate `walk.sh`**:
    ```bash
    openshell sandbox upload -g openshell-microvm "$sandbox_name" \
-     --no-git-ignore "$tmp/inputs" /var/tmp/walk-in
+     --no-git-ignore "$before_dir" /var/tmp/walk-in/before
+   openshell sandbox upload -g openshell-microvm "$sandbox_name" \
+     --no-git-ignore "$after_dir" /var/tmp/walk-in/after
+   openshell sandbox upload -g openshell-microvm "$sandbox_name" \
+     --no-git-ignore "$walk_sh" /var/tmp/walk-in/walk.sh
    ```
-   Using `--no-git-ignore` ensures `.bundle` files transfer cleanly even if `*.bundle` is gitignored.
-4. **Host executes the uploaded candidate `walk.sh` with pass-through flags**:
+4. **Host (or agent) executes `/var/tmp/walk-in/walk.sh` with pass-through flags**:
    ```bash
    openshell sandbox exec -g openshell-microvm --no-tty --no-login-shell \
      "$sandbox_name" -- bash /var/tmp/walk-in/walk.sh \
-     --inputs /var/tmp/walk-in --out /var/tmp/walk-out \
+     --before /var/tmp/walk-in/before \
+     --after /var/tmp/walk-in/after \
+     --out /var/tmp/walk-out \
      "$@"
    ```
-   CLI flags (`--themes`, `--viewports`, `--steps`) pass straight through to `walk.sh` without any intermediate `walk.json` or `walk-config.json`.
-   Executing `/var/tmp/walk-in/walk.sh` (from the host candidate) rather than `/var/tmp/walk-before/e2e/openshell/walk.sh` avoids bootstrap version-skew when `before` predates the walkthrough runner.
-5. **Fallback when `before` predates `walkthrough.manual.ts`**:
-   - If the `before` checkout does not contain `e2e/walkthrough.manual.ts` (or equivalent walkthrough script), `walk.sh` builds `before`'s plugin artifacts (`main.js`, `manifest.json`, `styles.css`) and runs the candidate's `walkthrough.manual.ts` against `before`'s built plugin directory (or exits with a clear diagnostic if `--strict-baseline-spec` is requested).
+   CLI flags (`--themes`, `--viewports`, `--steps`) pass straight through to `walk.sh` without any intermediate config file.
+   Executing `/var/tmp/walk-in/walk.sh` (from the candidate directory) avoids bootstrap version-skew when `before/` predates the walkthrough runner.
+5. **Fallback when `before/` predates the walkthrough spec**:
+   - If `before/` does not contain `e2e/walkthrough.manual.ts` (or equivalent walkthrough script), `walk.sh` builds `before/`'s plugin artifacts (`main.js`, `manifest.json`, `styles.css`) and runs the candidate's `walkthrough.manual.ts` against `before/`'s built plugin directory (or exits with a clear diagnostic if `--strict-baseline-spec` is requested).
 6. **Host extracts the artifact bundle and deletes the sandbox**:
    ```bash
    openshell sandbox download -g openshell-microvm \
@@ -116,8 +124,13 @@ Do **not** use `--no-keep` for walkthrough comparisons. Instead, use the `--deta
 2. **Shared Weston helper**:
    - Factor Weston headless startup and cleanup out of `e2e/openshell/test.sh` into a shared helper script (for example `e2e/openshell/weston-env.sh`) sourced by both `test.sh` and `walk.sh`, instead of duplicating Weston setup.
 3. **`policy.yaml` network rules**:
-   - Keep `project_dependencies` (`registry.npmjs.org`, `raw.githubusercontent.com`, `github.com/obsidianmd/obsidian-releases/...`, `release-assets.githubusercontent.com`) for `bun install` and launcher fallback. `project_clone` (`github.com/mkobit/routine-flow.git`) is not needed for local `git-bundle` walkthrough runs.
+   - Keep `project_dependencies` (`registry.npmjs.org`, `raw.githubusercontent.com`, `github.com/obsidianmd/obsidian-releases/...`, `release-assets.githubusercontent.com`) for `bun install` and launcher fallback. `project_clone` (`github.com/mkobit/routine-flow.git`) is not needed for directory-upload walkthrough runs.
    - Keep `filesystem_policy` (`read_only: [..., /sandbox]`, `read_write: [/tmp, /var/tmp, /dev/null, /dev/shm]`) and `landlock.compatibility: hard_requirement`.
+
+### Future stretch goal: interactive live-app testing
+
+Exposing a live running Obsidian desktop window over a remote endpoint for interactive human testing is difficult in a headless sandbox and is **deferred** from v1.
+In the interim, use prerelease bundles or experimental releases for interactive human testing outside the sandbox until a fuller remote-display workflow exists.
 
 ---
 
@@ -161,16 +174,12 @@ When `status` is `dimension_mismatch`, `error`, or `skipped`, pixel metrics (`di
     "installerVersion": "1.15.1"
   },
   "baseline": {
-    "label": "main",
-    "ref": "refs/heads/main",
-    "commit": "0123456789abcdef0123456789abcdef01234567",
-    "dirty": false
+    "label": "before",
+    "sourcePath": "/path/to/before"
   },
   "candidate": {
-    "label": "feat/timer-polish",
-    "ref": "HEAD",
-    "commit": "fedcba9876543210fedcba9876543210fedcba98",
-    "dirty": true
+    "label": "after",
+    "sourcePath": "/path/to/after"
   },
   "environment": {
     "seed": 424242,
@@ -245,7 +254,7 @@ The comparison step generates two root artifacts:
 
 Contents of `report.md`:
 
-- Run metadata: baseline vs. candidate refs, commit SHAs, dirty flag, Obsidian version, `VAULT_SEED`.
+- Run metadata: baseline vs. candidate directory labels, Obsidian version, `VAULT_SEED`.
 - Summary counts (`totalCases`, `identical`, `changed`, `dimensionMismatches`, `errors`, `skipped`, `newErrorMessages`).
 - Priority table of non-identical cases.
 - Per-changed/errored-step block with metrics, normalized new console/page error messages, unified diff of `before.dom.txt` vs. `after.dom.txt`, and relative paths to `before.png` and `after.png` so an LLM only inspects changed images.
@@ -255,7 +264,7 @@ Contents of `report.md`:
 `report.html` is a single static HTML file (<100 lines of HTML/CSS plus an optional ~20-line client-side `<canvas>` pixel-diff / opacity-toggle script) with relative links to `steps/.../*.png`:
 
 - Displays side-by-side `Before` | `After` images (plus optional client-side canvas diff/opacity toggle), `diffPercent`, `maxDelta`, console errors, and DOM diff per case.
-- No stateful review web app (`Approve`/`Needs fix`/`Ignore`) and no `bd create` command generator in v1; humans and agents record follow-up Beads issues directly via `bd` after reading the gallery.
+- No stateful review web app (`Approve`/`Needs fix`/`Ignore`) and no `bd create` command generator in v1; the Beads/HITL review skill guides agents on attaching images and recording follow-up issues via `bd`.
 
 ---
 
@@ -267,8 +276,11 @@ Respecting `chezmoi/AGENTS.md` ("Consuming repositories own their Docker Sandbox
 
 | Component | Target path in `chezmoi` source | Purpose |
 | :--- | :--- | :--- |
-| Thin host CLI wrapper (~60 lines) | `dot_local/bin/executable_openshell-walk.tmpl` | Creates `before`/`after` `git bundle`s (including dirty working tree via temporary `GIT_INDEX_FILE`), creates `--detach -- sleep infinity` sandbox, uploads bundles + host candidate `e2e/openshell/walk.sh`, runs `openshell sandbox exec` on `/var/tmp/walk-in/walk.sh` passing `--themes`/`--viewports`/`--steps` straight through, downloads `/var/tmp/walk-out/bundle`, and deletes the sandbox via `trap`. |
-| Agent skill | `dot_local/share/agent-plugins/marketplace/exact_plugins/exact_openshell/exact_skills/exact_openshell-walkthrough/SKILL.md` | Guides agents on invoking `openshell-walk`, reading `manifest.json` / `report.md`, inspecting changed `before.png`/`after.png`, and filing Beads issues for regressions. Follows `exact_plugins/AGENTS.md` (`exact_agents/openai.yaml`, `mise run check:skill-content`, `mise run check:skill-metadata`). |
+| Thin VCS-agnostic host CLI wrapper (~60 lines) | `dot_local/bin/executable_openshell-walk.tmpl` | Takes `--before <dir>` and `--after <dir>`, creates `--detach -- sleep infinity` sandbox, uploads both directories + candidate `e2e/openshell/walk.sh` with `--no-git-ignore`, runs `openshell sandbox exec` on `/var/tmp/walk-in/walk.sh` passing `--themes`/`--viewports`/`--steps` straight through, downloads `/var/tmp/walk-out/bundle`, and deletes the sandbox via `trap`. |
+| Capture & resource-control skill | `dot_local/share/agent-plugins/marketplace/exact_plugins/exact_openshell/exact_skills/exact_openshell-walkthrough/SKILL.md` | Guides agents on starting, driving, capturing, and cleanly tearing down Obsidian/Weston resources inside an isolated OpenShell guest (including sequential vs. dual-CDP port control). |
+| HITL & Beads review orchestration skill | `dot_local/share/agent-plugins/marketplace/exact_plugins/exact_openshell/exact_skills/exact_bead-visual-review/SKILL.md` | Guides agents on running `scripts/walk-compare.ts`, reading `manifest.json` / `report.md`, attaching or linking captured PNGs and `report.html` to Beads issues or PRs, and presenting a structured HITL review packet. |
+
+Both skills follow `exact_plugins/AGENTS.md` (`exact_agents/openai.yaml`, `mise run check:skill-content`, `mise run check:skill-metadata`).
 
 ### Owned by each repository (`routine-flow`, `bases-chartkit`)
 
@@ -286,27 +298,27 @@ Respecting `chezmoi/AGENTS.md` ("Consuming repositories own their Docker Sandbox
 
 Ordered list of small, concrete implementation beads for the v1 scope:
 
-1. **Factor shared Weston helper and pre-warm Obsidian cache in `routine-flow`**
+1. **`flow-x66h`: Factor shared Weston helper and pre-warm Obsidian cache in `routine-flow`**
    - *Scope*: Extract Weston startup/cleanup from `e2e/openshell/test.sh` into `e2e/openshell/weston-env.sh`; pre-warm `/sandbox/.obsidian-cache` in `e2e/openshell/Dockerfile`; add `OBSIDIAN_CACHE_DIR` override and `theme: ViewMode` parameter (`applyViewMode` between `setupVault()` and `launch()`) to `e2e/fixtures/obsidian.ts`.
    - *Acceptance criteria*: `e2e/openshell/test.sh` passes using `weston-env.sh` and `OBSIDIAN_CACHE_DIR=/var/tmp/obsidian-cache` without re-downloading Obsidian at runtime.
    - *Dependencies*: None.
 
-2. **Add `e2e/walkthrough.manual.ts` and `e2e/openshell/walk.sh` in `routine-flow`**
-   - *Scope*: Add `e2e/walkthrough.manual.ts` capturing `dark-desktop`, `light-desktop`, and `mobile-phone` (where supported) PNGs, `ariaSnapshot()` `.dom.txt`, and `context.on('page', ...)` `.console.json` across `settings-tab` (`BrowserWindow` vs `.modal.mod-settings`), `status-bar` (`desktop`-only), and core views. Add `e2e/openshell/walk.sh` (`git bundle verify`, `before` build + capture + `/var/tmp/walk-before` cleanup, `after` build + capture, fallback when `before` predates `walkthrough.manual.ts`).
-   - *Acceptance criteria*: Running `walk.sh` inside OpenShell against two bundles produces `before/` and `after/` step directories under `/var/tmp/walk-out/`.
-   - *Dependencies*: Bead 1.
+2. **`flow-kg9y`: Add `e2e/walkthrough.manual.ts` and `e2e/openshell/walk.sh` in `routine-flow`**
+   - *Scope*: Add `e2e/walkthrough.manual.ts` capturing `dark-desktop`, `light-desktop`, and `mobile-phone` (where supported) PNGs, `ariaSnapshot()` `.dom.txt`, and `context.on('page', ...)` `.console.json` across `settings-tab` (`BrowserWindow` vs `.modal.mod-settings`), `status-bar` (`desktop`-only), and core views. Add `e2e/openshell/walk.sh` accepting `--before <dir>` and `--after <dir>` (build or use prebuilt plugin artifacts, capture `before` + clean `/var/tmp/walk-before`, capture `after`, fallback when `before` predates `walkthrough.manual.ts`, clean teardown of Obsidian/Weston).
+   - *Acceptance criteria*: Running `walk.sh` inside OpenShell against two directories produces `before/` and `after/` step directories under `/var/tmp/walk-out/`.
+   - *Dependencies*: `flow-x66h`.
 
-3. **Implement `scripts/walk-compare.ts` in `routine-flow`**
-   - *Scope*: Port `bases-chartkit/scripts/compare-screenshots.ts` PNG decoder/diff logic into `scripts/walk-compare.ts` to emit `manifest.json` (with `identical | changed | dimension_mismatch | error | skipped`), `report.md` (sorted by `(newErrorMessagesCount, afterErrors, diffPercent)` descending), and minimal static `report.html` (<100 lines HTML/CSS + optional ~20-line canvas diff/opacity toggle). Exit `0` on valid comparison runs and non-zero only on invalid inputs or capture failures.
+3. **`flow-o5cl`: Implement `scripts/walk-compare.ts` in `routine-flow`**
+   - *Scope*: Port `bases-chartkit/scripts/compare-screenshots.ts` PNG decoder/diff logic into `scripts/walk-compare.ts` to compare two capture directories and emit `manifest.json` (`identical | changed | dimension_mismatch | error | skipped`), `report.md` (sorted by `(newErrorMessagesCount, afterErrors, diffPercent)` descending), and minimal static `report.html` (<100 lines HTML/CSS + optional ~20-line canvas diff/opacity toggle). Exit `0` on valid comparison runs and non-zero only on invalid inputs or capture failures.
    - *Acceptance criteria*: Unit tests cover status classification, normalized error sorting, exit-code behavior, and `manifest.json`/`report.md`/`report.html` generation.
-   - *Dependencies*: Bead 2.
+   - *Dependencies*: `flow-kg9y`.
 
-4. **Add thin `openshell-walk` Bash wrapper and `openshell-walkthrough` skill in `chezmoi`**
-   - *Scope*: `dot_local/bin/executable_openshell-walk.tmpl` (~60 lines: `git bundle` including dirty index via `GIT_INDEX_FILE`, `--detach -- sleep infinity`, `--no-git-ignore` upload of bundles + candidate `walk.sh`, `exec` with pass-through flags, `download`, `trap` `delete`) and `exact_openshell-walkthrough/SKILL.md` + `exact_agents/openai.yaml`.
-   - *Acceptance criteria*: `openshell-walk --base main --head HEAD` runs end-to-end against `routine-flow` on `openshell-microvm` with zero leaked sandboxes; skill passes `mise run check:skill-content` and `mise run check:skill-metadata`.
-   - *Dependencies*: Beads 1–3.
+4. **`flow-ql9l`: Add thin `openshell-walk` wrapper and two walkthrough/review skills in `chezmoi`**
+   - *Scope*: Add `dot_local/bin/executable_openshell-walk.tmpl` (~60 lines: VCS-agnostic `--before <dir>` / `--after <dir>` staging, `--detach -- sleep infinity`, `--no-git-ignore` upload of both directories + candidate `walk.sh`, `exec` with pass-through flags, `download`, `trap` `delete`), `exact_openshell-walkthrough/SKILL.md` (starting/driving/capturing/closing Obsidian and Weston resources inside an isolated OpenShell guest), and `exact_bead-visual-review/SKILL.md` (running `walk-compare.ts`, attaching/linking images to Beads issues or PRs, and presenting a HITL review packet).
+   - *Acceptance criteria*: `openshell-walk --before <dir-a> --after <dir-b>` runs end-to-end against `routine-flow` on `openshell-microvm` with zero leaked sandboxes; both skills pass `mise run check:skill-content` and `mise run check:skill-metadata`.
+   - *Dependencies*: `flow-x66h`, `flow-kg9y`, `flow-o5cl`.
 
-5. **Adopt OpenShell walkthrough runner in `bases-chartkit`**
+5. **`flow-jaw5`: Adopt OpenShell walkthrough runner in `bases-chartkit`**
    - *Scope*: Add `OBSIDIAN_CACHE_DIR` override to `scripts/run-e2e.ts`; add `e2e/openshell/Dockerfile`, `policy.yaml`, `walk.sh`, and `scripts/walkthrough.ts` (using CDP `Accessibility.getFullAXTree` normalized to text, skipping `mobile-phone` until mobile emulation exists, and applying `word-cloud`/`graph`/`effect-scatter` tolerances); port `scripts/walk-compare.ts`.
-   - *Acceptance criteria*: `openshell-walk --base main --head HEAD` runs cleanly in `bases-chartkit` and outputs a unified `manifest.json` + `report.md` + `report.html`.
-   - *Dependencies*: Bead 4.
+   - *Acceptance criteria*: `openshell-walk --before <dir-a> --after <dir-b>` runs cleanly in `bases-chartkit` and outputs a unified `manifest.json` + `report.md` + `report.html`.
+   - *Dependencies*: `flow-ql9l`.
