@@ -12,12 +12,16 @@ void mock.module('obsidian', () => {
 
 import { deriveHookEvents, engineReducer, initialEngineState } from '../../src/timer/reducer'
 import type { StampedEngineAction } from '../../src/timer/reducer'
+import { EngineStore } from '../../src/timer/store'
 import type { EngineState } from '../../src/domain/session/engine-state'
 import { PhaseGraphSchema, PhaseGraphIdSchema } from '../../src/domain/phase/phase-graph'
 import type { PhaseGraph } from '../../src/domain/phase/phase-graph'
 import { PhaseSchema, PhaseIdSchema, type PhaseNode } from '../../src/domain/phase/phase'
 import type { PhaseId } from '../../src/domain/phase/phase'
-import { TaskQueueItemIdSchema } from '../../src/domain/queue/task-source'
+import { TaskQueueItemIdSchema, TaskSourceIdSchema } from '../../src/domain/queue/task-source'
+import type { TaskQueueItem, TaskSource, TaskSourceRegistry } from '../../src/domain/queue/task-source'
+import { HookNameSchema, HookReferenceSchema } from '../../src/domain/hook/hook-reference'
+import type { Hook, HookRegistry } from '../../src/domain/hook/hook'
 import { PredicateNameSchema } from '../../src/domain/hook/predicate'
 import type { PredicateRegistry } from '../../src/domain/hook/predicate'
 
@@ -863,5 +867,140 @@ describe('engineReducer', () => {
       }, testGraph)
       expect(next).toBe(state)
     })
+  })
+})
+
+describe('EngineStore stop vs tick when phase queue drains', () => {
+  const queueSourceId = TaskSourceIdSchema.parse('blitz-tasks')
+
+  function createBlitzHarness() {
+    let items: readonly TaskQueueItem[] = [{
+      id: TaskQueueItemIdSchema.parse('task-1'),
+      sourcePath: 'tasks/task-1.md',
+      displayName: 'Task 1',
+      cycleStatus: 'pending',
+      timeSpent: Temporal.Duration.from({ seconds: 0 }),
+      lastCycledAt: null,
+    }]
+    const source: TaskSource = { getQueue: () => items }
+    const taskSourceRegistry: TaskSourceRegistry = {
+      resolve: id => (id === queueSourceId ? source : undefined),
+    }
+    const drainQueue = () => {
+      items = []
+    }
+
+    let firedHooks: readonly string[] = []
+    let observedSessionIds: readonly (string | null)[] = []
+    const recordHook = (eventName: string): Hook => async (context) => {
+      firedHooks = [...firedHooks, eventName]
+      observedSessionIds = [...observedSessionIds, context.session?.id ?? null]
+      return []
+    }
+    const hookRegistry: HookRegistry = {
+      resolve: (name) => {
+        if (name === 'complete' || name === 'skip' || name === 'exit') {
+          return recordHook(name)
+        }
+        return undefined
+      },
+    }
+
+    let inAppMessages: readonly string[] = []
+    let systemMessages: readonly string[] = []
+    const notificationPort = {
+      notifyInApp: (msg: string) => {
+        inAppMessages = [...inAppMessages, msg]
+      },
+      notifySystem: (title: string, body: string) => {
+        systemMessages = [...systemMessages, `${title}: ${body}`]
+      },
+    }
+
+    const graph = PhaseGraphSchema.parse({
+      id: 'blitz-stop-vs-tick',
+      name: 'Blitz stop vs tick graph',
+      phases: [
+        PhaseSchema.parse({
+          ...phaseDefaults,
+          id: 'blitz',
+          label: 'Blitz',
+          kind: 'focus',
+          duration: Temporal.Duration.from({ minutes: 15 }),
+          taskSourceId: queueSourceId,
+          logTarget: { kind: 'activeItem' },
+          onComplete: HookReferenceSchema.parse({ name: HookNameSchema.parse('complete'), params: {} }),
+          onSkip: HookReferenceSchema.parse({ name: HookNameSchema.parse('skip'), params: {} }),
+          onExit: HookReferenceSchema.parse({ name: HookNameSchema.parse('exit'), params: {} }),
+        }),
+        PhaseSchema.parse({
+          ...phaseDefaults,
+          id: 'wrapup',
+          label: 'Wrap up',
+          kind: 'break',
+          duration: Temporal.Duration.from({ minutes: 5 }),
+          logTarget: { kind: 'activeItem' },
+        }),
+      ],
+      transitions: [
+        { fromPhaseId: 'blitz', toPhaseId: 'wrapup', condition: { kind: 'queueExhausted' } },
+        { fromPhaseId: 'blitz', toPhaseId: 'wrapup', condition: { kind: 'always' } },
+      ],
+    })
+
+    const store = new EngineStore(graph, {
+      taskSourceRegistry,
+      hookRegistry,
+      notificationPort,
+    })
+
+    return {
+      store,
+      drainQueue,
+      getFiredHooks: () => firedHooks,
+      getObservedSessionIds: () => observedSessionIds,
+      getInAppMessages: () => inAppMessages,
+      getSystemMessages: () => systemMessages,
+    }
+  }
+
+  test('stop resets to initial stopped state without completing or notifying when queue drains', async () => {
+    const harness = createBlitzHarness()
+    await harness.store.dispatch({ type: 'start' })
+    const startedSessionId = harness.store.getState().session?.id ?? null
+    expect(startedSessionId).not.toBeNull()
+    expect(harness.store.getState().status).toBe('running')
+
+    harness.drainQueue()
+    await harness.store.dispatch({ type: 'stop' })
+
+    const state = harness.store.getState()
+    expect(state.status).toBe('stopped')
+    expect(state.session).toBeNull()
+    expect(state.currentPhaseId).toBe(PhaseIdSchema.parse('blitz'))
+    expect(state.queueExhausted).toBe(false)
+
+    expect(harness.getFiredHooks()).toEqual(['exit'])
+    expect(harness.getObservedSessionIds()).toEqual([startedSessionId])
+    expect(harness.getInAppMessages()).toEqual([])
+    expect(harness.getSystemMessages()).toEqual([])
+  })
+
+  test('tick still advances an exhausted running phase under its existing policy', async () => {
+    const harness = createBlitzHarness()
+    await harness.store.dispatch({ type: 'start' })
+    expect(harness.store.getState().status).toBe('running')
+
+    harness.drainQueue()
+    await harness.store.dispatch({ type: 'tick' })
+
+    const state = harness.store.getState()
+    expect(state.currentPhaseId).toBe(PhaseIdSchema.parse('wrapup'))
+    expect(state.queueExhausted).toBe(true)
+    expect(harness.getFiredHooks()).toEqual(['complete', 'exit'])
+    expect(harness.getInAppMessages()).toEqual([
+      'Routine Flow: Blitz completed early — all tasks finished',
+      'Routine Flow: Wrap up phase started',
+    ])
   })
 })
