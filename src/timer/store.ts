@@ -158,7 +158,7 @@ export class EngineStore {
     const now = Temporal.Now.instant()
 
     let effectiveAction = action
-    if (action.type !== 'set-queue-exhausted' && this.deps.taskSourceRegistry !== undefined) {
+    if (action.type !== 'set-queue-exhausted' && action.type !== 'stop' && this.deps.taskSourceRegistry !== undefined) {
       const phase = findPhaseById(this.graph, this.state.currentPhaseId)
       if (phase !== undefined && phase.taskSourceId !== null) {
         const source = this.deps.taskSourceRegistry.resolve(phase.taskSourceId)
