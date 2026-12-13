@@ -162,10 +162,9 @@ describe('EngineStore hook firing', () => {
     })
     const store = new EngineStore(graph, { hookRegistry: registry, port: createFakePort() })
     await store.dispatch({ type: 'start' })
-    await store.dispatch({ type: 'tick' }) // 1s -> 0s, phase still running
     tracker.reset()
 
-    const applications = await store.dispatch({ type: 'tick' }) // 0s -> halts at 'completed'
+    const applications = await store.dispatch({ type: 'tick' }) // 1s -> 0s, halts at 'completed'
 
     expect(tracker.calls()).toEqual(['onComplete'])
     expect(applications.map(a => a.event)).toEqual(['onComplete'])
@@ -193,10 +192,9 @@ describe('EngineStore hook firing', () => {
     })
     const store = new EngineStore(graph, { hookRegistry: registry, port: createFakePort() })
     await store.dispatch({ type: 'start' })
-    await store.dispatch({ type: 'tick' }) // 1s -> 0s, phase still running
     tracker.reset()
 
-    const applications = await store.dispatch({ type: 'tick' }) // 0s -> auto-advances to break
+    const applications = await store.dispatch({ type: 'tick' }) // 1s -> 0s, auto-advances to break
 
     expect(tracker.calls()).toEqual(['onComplete', 'onExit', 'onEnter'])
     expect(applications.map(a => a.event)).toEqual(['onComplete', 'onExit', 'onEnter'])
@@ -293,8 +291,7 @@ describe('EngineStore hook firing', () => {
     })
     const store = new EngineStore(graph, { hookRegistry: registry, port: createFakePort() })
     await store.dispatch({ type: 'start' })
-    await store.dispatch({ type: 'tick' }) // 1s -> 0s
-    await store.dispatch({ type: 'tick' }) // 0s -> halts at 'completed'
+    await store.dispatch({ type: 'tick' }) // 1s -> 0s, halts at 'completed'
     tracker.reset()
 
     const applications = await store.dispatch({ type: 'advance-phase' })

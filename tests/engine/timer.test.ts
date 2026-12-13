@@ -13,6 +13,8 @@ void mock.module('obsidian', () => {
 import { deriveHookEvents, engineReducer, initialEngineState } from '../../src/timer/reducer'
 import type { StampedEngineAction } from '../../src/timer/reducer'
 import { EngineStore } from '../../src/timer/store'
+import { TimerTicker } from '../../src/timer/ticker'
+import type { TickerTimers } from '../../src/timer/ticker'
 import type { EngineState } from '../../src/domain/session/engine-state'
 import { PhaseGraphSchema, PhaseGraphIdSchema } from '../../src/domain/phase/phase-graph'
 import type { PhaseGraph } from '../../src/domain/phase/phase-graph'
@@ -1002,5 +1004,217 @@ describe('EngineStore stop vs tick when phase queue drains', () => {
       'Routine Flow: Blitz completed early — all tasks finished',
       'Routine Flow: Wrap up phase started',
     ])
+  })
+})
+
+describe('timed phase expiration and elapsed tick handling', () => {
+  function buildTwoPhaseGraph(options: {
+    readonly duration: Temporal.Duration
+    readonly onCompletion?: 'waitForManual' | 'autoAdvance'
+  }): PhaseGraph {
+    return PhaseGraphSchema.parse({
+      id: 'timed-expiration',
+      name: 'Timed Expiration',
+      phases: [
+        PhaseSchema.parse({
+          ...phaseDefaults,
+          id: 'focus',
+          label: 'Focus',
+          kind: 'focus',
+          duration: options.duration,
+          onCompletion: options.onCompletion ?? 'autoAdvance',
+          logTarget: { kind: 'activeItem' },
+        }),
+        PhaseSchema.parse({
+          ...phaseDefaults,
+          id: 'break',
+          label: 'Break',
+          kind: 'break',
+          duration: Temporal.Duration.from({ seconds: 5 }),
+          logTarget: { kind: 'activeItem' },
+        }),
+      ],
+      transitions: [
+        { fromPhaseId: 'focus', toPhaseId: 'break', condition: { kind: 'always' } },
+      ],
+    })
+  }
+
+  test('1s running phase completes on the first 1s tick and extra tick does not re-complete', () => {
+    const graph = buildTwoPhaseGraph({
+      duration: Temporal.Duration.from({ seconds: 1 }),
+      onCompletion: 'waitForManual',
+    })
+    const started = engineReducer(initialEngineState(graph), { type: 'start', now }, graph)
+
+    const afterFirstTick = engineReducer(
+      started,
+      { type: 'tick', now: now.add({ seconds: 1 }) },
+      graph,
+    )
+    expect(afterFirstTick.status).toBe('completed')
+    expect(afterFirstTick.currentPhaseId).toBe(focusId)
+    expect(afterFirstTick.remaining?.total({ unit: 'seconds' })).toBe(0)
+
+    const afterExtraTick = engineReducer(
+      afterFirstTick,
+      { type: 'tick', now: now.add({ seconds: 2 }) },
+      graph,
+    )
+    expect(afterExtraTick).toBe(afterFirstTick)
+  })
+
+  test('fractional 1.5s phase remains 0.5s running after 1s, then completes once on next 1s tick with remaining clamped to PT0S', () => {
+    const manualGraph = buildTwoPhaseGraph({
+      duration: Temporal.Duration.from({ milliseconds: 1500 }),
+      onCompletion: 'waitForManual',
+    })
+    const startedManual = engineReducer(initialEngineState(manualGraph), { type: 'start', now }, manualGraph)
+
+    const after1s = engineReducer(
+      startedManual,
+      { type: 'tick', now: now.add({ seconds: 1 }), elapsed: Temporal.Duration.from({ seconds: 1 }) },
+      manualGraph,
+    )
+    expect(after1s.status).toBe('running')
+    expect(after1s.remaining?.total({ unit: 'milliseconds' })).toBe(500)
+
+    const after2s = engineReducer(
+      after1s,
+      { type: 'tick', now: now.add({ seconds: 2 }), elapsed: Temporal.Duration.from({ seconds: 1 }) },
+      manualGraph,
+    )
+    expect(after2s.status).toBe('completed')
+    expect(after2s.remaining?.toString()).toBe('PT0S')
+
+    const autoGraph = buildTwoPhaseGraph({
+      duration: Temporal.Duration.from({ milliseconds: 1500 }),
+      onCompletion: 'autoAdvance',
+    })
+    const startedAuto = engineReducer(initialEngineState(autoGraph), { type: 'start', now }, autoGraph)
+    const autoAfter1s = engineReducer(
+      startedAuto,
+      { type: 'tick', now: now.add({ seconds: 1 }), elapsed: Temporal.Duration.from({ seconds: 1 }) },
+      autoGraph,
+    )
+    expect(autoAfter1s.status).toBe('running')
+    const autoAfter2s = engineReducer(
+      autoAfter1s,
+      { type: 'tick', now: now.add({ seconds: 2 }), elapsed: Temporal.Duration.from({ seconds: 1 }) },
+      autoGraph,
+    )
+    expect(autoAfter2s.status).toBe('stopped')
+    expect(autoAfter2s.currentPhaseId).toBe(breakId)
+    expect(autoAfter2s.phaseVisitCounts[focusId]).toBe(1)
+  })
+
+  test('delayed callback or system sleep (8s / 30m) completes once without cascading', () => {
+    const manualGraph = buildTwoPhaseGraph({
+      duration: Temporal.Duration.from({ seconds: 5 }),
+      onCompletion: 'waitForManual',
+    })
+    const startedManual = engineReducer(initialEngineState(manualGraph), { type: 'start', now }, manualGraph)
+    const manualAfter8s = engineReducer(
+      startedManual,
+      { type: 'tick', now: now.add({ seconds: 8 }), elapsed: Temporal.Duration.from({ seconds: 8 }) },
+      manualGraph,
+    )
+    expect(manualAfter8s.status).toBe('completed')
+    expect(manualAfter8s.currentPhaseId).toBe(focusId)
+    expect(manualAfter8s.remaining?.total({ unit: 'milliseconds' })).toBe(0)
+
+    const autoGraph = buildTwoPhaseGraph({
+      duration: Temporal.Duration.from({ seconds: 5 }),
+      onCompletion: 'autoAdvance',
+    })
+    const startedAuto = engineReducer(initialEngineState(autoGraph), { type: 'start', now }, autoGraph)
+    const autoAfter30m = engineReducer(
+      startedAuto,
+      { type: 'tick', now: now.add({ minutes: 30 }), elapsed: Temporal.Duration.from({ minutes: 30 }) },
+      autoGraph,
+    )
+    expect(autoAfter30m.status).toBe('stopped')
+    expect(autoAfter30m.currentPhaseId).toBe(breakId)
+    expect(autoAfter30m.remaining?.total({ unit: 'seconds' })).toBe(5)
+    expect(autoAfter30m.phaseVisitCounts[focusId]).toBe(1)
+  })
+
+  test('negative elapsed, paused, and stopped ticks are no-ops', () => {
+    const graph = buildTwoPhaseGraph({ duration: Temporal.Duration.from({ seconds: 5 }) })
+    const stopped = initialEngineState(graph)
+    expect(engineReducer(stopped, { type: 'tick', now }, graph)).toBe(stopped)
+
+    const running = engineReducer(stopped, { type: 'start', now }, graph)
+    expect(
+      engineReducer(running, { type: 'tick', now, elapsed: Temporal.Duration.from({ seconds: -2 }) }, graph),
+    ).toBe(running)
+
+    const paused = engineReducer(running, { type: 'pause' }, graph)
+    expect(engineReducer(paused, { type: 'tick', now }, graph)).toBe(paused)
+  })
+
+  test('end-to-end controlled clock with EngineStore and TimerTicker handles pause/resume, delayed callback, and speed multiplier', async () => {
+    let current = Temporal.Instant.from('2026-01-01T00:00:00Z')
+    const clock = () => current
+    let speed = 1
+
+    let callbacks: (() => void)[] = []
+    const timers: TickerTimers = {
+      setInterval: (cb) => {
+        callbacks = [...callbacks, cb]
+        return callbacks.length
+      },
+      clearInterval: () => {},
+    }
+
+    const graph = buildTwoPhaseGraph({
+      duration: Temporal.Duration.from({ seconds: 10 }),
+      onCompletion: 'autoAdvance',
+    })
+    const store = new EngineStore(graph, { clock })
+
+    let pending: Promise<unknown> = Promise.resolve()
+    const ticker = new TimerTicker(
+      (action) => {
+        pending = store.dispatch(action)
+      },
+      { timers, now: clock, getSpeedMultiplier: () => speed },
+    )
+
+    store.subscribe((state) => {
+      if (state.status === 'running') {
+        ticker.start()
+      }
+      else {
+        ticker.stop()
+      }
+    })
+
+    await store.dispatch({ type: 'start' })
+    expect(store.getState().session?.startedAt.toString()).toBe('2026-01-01T00:00:00Z')
+
+    // Pause for 5 minutes: paused time must not count toward remaining
+    await store.dispatch({ type: 'pause' })
+    current = current.add({ minutes: 5 })
+    await store.dispatch({ type: 'resume' })
+    expect(store.getState().remaining?.total({ unit: 'seconds' })).toBe(10)
+
+    // Delayed callback of 3s at 1x -> 7s remaining
+    current = current.add({ seconds: 3 })
+    callbacks.at(-1)?.()
+    await pending
+    expect(store.getState().remaining?.total({ unit: 'seconds' })).toBe(7)
+
+    // Switch to 2x and restart ticker; 3.5s real elapsed -> 7s scaled -> completes focus phase
+    speed = 2
+    ticker.restart()
+    current = current.add({ milliseconds: 3500 })
+    callbacks.at(-1)?.()
+    await pending
+
+    const finalState = store.getState()
+    expect(finalState.status).toBe('stopped')
+    expect(finalState.currentPhaseId).toBe(breakId)
+    expect(finalState.session?.history.at(-1)?.endedAt?.toString()).toBe('2026-01-01T00:05:06.5Z')
   })
 })

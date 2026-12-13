@@ -57,4 +57,12 @@ describe('formatCountdown', () => {
   test('returns null for a duration-less phase', () => {
     expect(formatCountdown(null)).toBeNull()
   })
+
+  test('clamps negative durations to zero across all formats', () => {
+    const negative = Temporal.Duration.from({ seconds: -5, milliseconds: -250 })
+    expect(formatCountdown(negative, 'mm:ss')).toBe('00:00')
+    expect(formatCountdown(negative, 'hh:mm:ss')).toBe('00:00:00')
+    expect(formatCountdown(negative, 'ss.s')).toBe('0.0s')
+    expect(formatCountdown(negative, 'ms')).toBe('0ms')
+  })
 })

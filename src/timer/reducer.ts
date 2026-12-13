@@ -16,7 +16,7 @@ export type EngineAction =
   | { type: 'pause' }
   | { type: 'resume' }
   | { type: 'stop' }
-  | { type: 'tick' }
+  | { type: 'tick', elapsed?: Temporal.Duration }
   | { type: 'finish-phase' }
   | { type: 'advance-phase' }
   | { type: 'set-active-file', filePath: string | null }
@@ -31,7 +31,7 @@ export type StampedEngineAction =
   | { type: 'pause' }
   | { type: 'resume' }
   | { type: 'stop', now: Temporal.Instant }
-  | { type: 'tick', now: Temporal.Instant }
+  | { type: 'tick', now: Temporal.Instant, elapsed?: Temporal.Duration }
   | { type: 'finish-phase', now: Temporal.Instant }
   | { type: 'advance-phase', now: Temporal.Instant }
   | { type: 'set-active-file', filePath: string | null }
@@ -84,13 +84,25 @@ export function engineReducer(
       return { ...state, status: 'running' }
     case 'stop':
       return initialEngineState(graph)
-    case 'tick':
-      if (state.remaining === null) {
+    case 'tick': {
+      if (state.status !== 'running' || state.remaining === null) {
         return state
       }
-      return state.remaining.sign > 0
-        ? { ...state, remaining: state.remaining.subtract({ seconds: 1 }) }
-        : completePhase(state, graph, predicateRegistry, action.now)
+      const elapsed = action.elapsed ?? Temporal.Duration.from({ seconds: 1 })
+      if (elapsed.sign < 0) {
+        return state
+      }
+      const nextRemaining = state.remaining.subtract(elapsed)
+      if (nextRemaining.sign <= 0) {
+        return completePhase(
+          { ...state, remaining: Temporal.Duration.from({ seconds: 0 }) },
+          graph,
+          predicateRegistry,
+          action.now,
+        )
+      }
+      return { ...state, remaining: nextRemaining }
+    }
     case 'finish-phase':
       return completePhase(state, graph, predicateRegistry, action.now)
     case 'advance-phase':
