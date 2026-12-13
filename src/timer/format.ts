@@ -12,8 +12,8 @@ export function formatCountdown(
   if (remaining === null) {
     return null
   }
-  const totalMs = remaining.total({ unit: 'milliseconds' })
-  const totalSeconds = remaining.total({ unit: 'seconds' })
+  const totalMs = Math.max(0, remaining.total({ unit: 'milliseconds' }))
+  const totalSeconds = Math.max(0, remaining.total({ unit: 'seconds' }))
 
   if (timeFormat === 'ms') {
     return `${Math.floor(totalMs)}ms`

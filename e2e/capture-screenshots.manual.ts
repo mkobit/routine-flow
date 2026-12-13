@@ -107,19 +107,18 @@ test.describe('capture screenshots for docs', () => {
 
     await dispatchAction(page, { type: 'start', filePath: TASK_PATH })
 
-    // Drive the focus phase to real completion via simulated ticks (not wall-clock waits) --
-    // mirrors write-back-modal.e2e.ts's completeFocusPhase. The final tick fires the write-back
+    // Drive the focus phase to real completion via a single elapsed tick (not wall-clock waits) --
+    // mirrors write-back-modal.e2e.ts's completeFocusPhase. The dispatch fires the write-back
     // hook and is deliberately not awaited (its promise doesn't resolve until the modal below is
     // dismissed).
-    await dispatchAction(page, { type: 'pause' })
-    await evaluateObsidian(page, async (app, args: { pluginId: typeof PLUGIN_ID }) => {
-      const store = app.plugins.plugins[args.pluginId]!.store
-      const remainingSeconds = store.getState().remaining?.total({ unit: 'seconds' }) ?? 0
-      for (let i = 0; i < remainingSeconds; i += 1) {
-        await store.dispatch({ type: 'tick' })
+    await evaluateObsidian(page, (app, args: { pluginId: typeof PLUGIN_ID }) => {
+      const plugin = app.plugins.plugins[args.pluginId]!
+      plugin.ticker.stop()
+      const remaining = plugin.store.getState().remaining
+      if (remaining !== null) {
+        void plugin.store.dispatch({ type: 'tick', elapsed: remaining })
       }
     }, { pluginId: PLUGIN_ID })
-    void dispatchAction(page, { type: 'tick' })
 
     const modal = page.locator('.modal').filter({ hasText: 'Confirm write-back' })
     await expect(modal).toBeVisible()

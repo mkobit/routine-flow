@@ -25,4 +25,5 @@ export interface EngineDeps {
   readonly frontmatterReader?: FrontmatterReader
   readonly trackerFilePath?: string
   readonly audioCuePort?: AudioCuePort
+  readonly clock?: () => Temporal.Instant
 }

@@ -9,39 +9,43 @@ const windowTimers: TickerTimers = {
   clearInterval: id => window.clearInterval(id),
 }
 
+export interface TimerTickerOptions {
+  readonly timers?: TickerTimers
+  readonly now?: () => Temporal.Instant
+  readonly getSpeedMultiplier?: () => number
+}
+
 export class TimerTicker {
-  private dispatch: (action: { type: 'tick' }) => void
+  private readonly dispatch: (action: { type: 'tick', elapsed?: Temporal.Duration }) => void
   private intervalId: number | null = null
+  private lastTickAt: Temporal.Instant | null = null
   private readonly timers: TickerTimers
-  private readonly getIntervalMs: () => number
+  private readonly now: () => Temporal.Instant
+  private readonly getSpeedMultiplier: () => number
 
   constructor(
-    dispatch: (action: { type: 'tick' }) => void,
-    arg2?: (() => number) | TickerTimers,
-    timers: TickerTimers = windowTimers,
+    dispatch: (action: { type: 'tick', elapsed?: Temporal.Duration }) => void,
+    options: TimerTickerOptions = {},
   ) {
     this.dispatch = dispatch
-    if (typeof arg2 === 'function') {
-      this.getIntervalMs = arg2
-      this.timers = timers
-    }
-    else if (arg2 !== undefined) {
-      this.getIntervalMs = () => 1000
-      this.timers = arg2
-    }
-    else {
-      this.getIntervalMs = () => 1000
-      this.timers = timers
-    }
+    this.timers = options.timers ?? windowTimers
+    this.now = options.now ?? (() => Temporal.Now.instant())
+    this.getSpeedMultiplier = options.getSpeedMultiplier ?? (() => 1)
   }
 
   public start() {
     if (this.intervalId !== null) {
       return
     }
-    const delayMs = Math.max(10, this.getIntervalMs())
+    const speedMultiplier = Math.max(1, this.getSpeedMultiplier())
+    const delayMs = Math.max(10, Math.round(1000 / speedMultiplier))
+    this.lastTickAt = this.now()
     this.intervalId = this.timers.setInterval(() => {
-      this.dispatch({ type: 'tick' })
+      const current = this.now()
+      const realElapsedMs = Math.max(0, current.since(this.lastTickAt ?? current).total({ unit: 'milliseconds' }))
+      this.lastTickAt = current
+      const scaledMs = Math.round(realElapsedMs * Math.max(1, this.getSpeedMultiplier()))
+      this.dispatch({ type: 'tick', elapsed: Temporal.Duration.from({ milliseconds: scaledMs }) })
     }, delayMs)
   }
 
@@ -50,6 +54,7 @@ export class TimerTicker {
       this.timers.clearInterval(this.intervalId)
       this.intervalId = null
     }
+    this.lastTickAt = null
   }
 
   public restart() {

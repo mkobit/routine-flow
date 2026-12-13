@@ -94,6 +94,10 @@ export class EngineStore {
     }
   }
 
+  private now(): Temporal.Instant {
+    return this.deps.clock !== undefined ? this.deps.clock() : Temporal.Now.instant()
+  }
+
   private enqueue<T>(fn: () => Promise<T>): Promise<T> {
     const result = this.pendingDispatch.then(fn)
     this.pendingDispatch = result.then(() => undefined, () => undefined)
@@ -118,7 +122,7 @@ export class EngineStore {
     if (port === undefined || filePath === null) {
       return null
     }
-    const mutations = deriveActionMutations(action, filePath, Temporal.Now.instant())
+    const mutations = deriveActionMutations(action, filePath, this.now())
     if (mutations.length === 0) {
       return null
     }
@@ -155,7 +159,7 @@ export class EngineStore {
 
   private async runDispatch(action: EngineAction): Promise<readonly HookEventApplication[]> {
     this.syncTrackerFrontmatter(action)
-    const now = Temporal.Now.instant()
+    const now = this.now()
 
     let effectiveAction = action
     if (action.type !== 'set-queue-exhausted' && action.type !== 'stop' && this.deps.taskSourceRegistry !== undefined) {

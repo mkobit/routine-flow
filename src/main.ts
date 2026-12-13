@@ -152,7 +152,7 @@ export default class RoutineFlowPlugin extends Plugin {
           new Notice(`Routine Flow: hook dispatch failed — ${describeCause(cause)}`)
         })
       },
-      () => Math.max(10, Math.round(1000 / Math.max(1, this.settings.clockSpeedMultiplier))),
+      { getSpeedMultiplier: () => this.settings.clockSpeedMultiplier },
     )
 
     // Handle background ticker transitions

@@ -195,8 +195,7 @@ describe('0.1.0 validation: Programming model and Hook API surface', () => {
       expect(tracker.getEvents()).toEqual([]) // Session opening does not trigger transition hook events
 
       // 2. Auto-complete phase-1 via tick countdown -> onComplete(phase-1), onExit(phase-1), onEnter(phase-2)
-      await store.dispatch({ type: 'tick' }) // 1s -> 0s
-      await store.dispatch({ type: 'tick' }) // 0s -> auto-advance
+      await store.dispatch({ type: 'tick' }) // 1s -> 0s, auto-advance
       expect(tracker.getEvents()).toEqual([
         'hook-complete-1:phase-1',
         'hook-exit-1:phase-1',
@@ -270,8 +269,7 @@ describe('0.1.0 validation: Programming model and Hook API surface', () => {
       await store.dispatch({ type: 'start', filePath: 'notes/task-1.md' })
 
       // Tick to completion -> auto-advances to break, firing onComplete, onExit, onEnter
-      await store.dispatch({ type: 'tick' }) // 1s -> 0s
-      await store.dispatch({ type: 'tick' }) // 0s -> advance
+      await store.dispatch({ type: 'tick' }) // 1s -> 0s, advance
 
       // Check onComplete and onExit effects from focus phase
       expect(port.changeQueueItemStatus).toHaveBeenCalledWith(FileMutationSchema.parse({
@@ -391,8 +389,7 @@ describe('0.1.0 validation: Programming model and Hook API surface', () => {
       const store = new EngineStore(manualGraph, { hookRegistry, port })
 
       await store.dispatch({ type: 'start' })
-      await store.dispatch({ type: 'tick' }) // 1s -> 0s
-      await store.dispatch({ type: 'tick' }) // halts at status: 'completed'
+      await store.dispatch({ type: 'tick' }) // 1s -> 0s, halts at status: 'completed'
 
       expect(store.getState().status).toBe('completed')
       expect(store.getState().currentPhaseId).toBe(PhaseIdSchema.parse('reps'))
