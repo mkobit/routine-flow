@@ -124,8 +124,8 @@ export class RoutineTimerView extends BasesView {
   }
 
   onDataUpdated() {
-    this.applyAutoAdvance()
     this.syncTaskSourcesIfActive()
+    this.applyAutoAdvance()
     void this.plugin.store.syncQueueExhausted()
     this.lastRenderSnapshot = null
     this.render(this.plugin.store.getState())
