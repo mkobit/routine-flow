@@ -7,7 +7,7 @@ This directory stores the CI, release, documentation, and validation workflows, 
 Install the pinned CLI extension before you update or verify workflow dependencies:
 
 ```bash
-gh extension install github/gh-actions-lock --pin v0.4.0
+gh extension install github/gh-actions-lock --pin v0.5.1
 ```
 
 Refresh or onboard workflow action pins (migrating local `./` action references to `$/`):
