@@ -8,9 +8,16 @@
 export function resolveActiveFilePath(
   activeFilePath: string | null,
   queueFilePaths: readonly string[],
+  renamedPath?: { readonly oldPath: string, readonly newPath: string },
 ): string | null {
-  if (activeFilePath === null || queueFilePaths.includes(activeFilePath)) {
-    return activeFilePath
+  if (activeFilePath === null) {
+    return null
+  }
+  const candidatePath = renamedPath !== undefined && activeFilePath === renamedPath.oldPath
+    ? renamedPath.newPath
+    : activeFilePath
+  if (queueFilePaths.includes(candidatePath)) {
+    return candidatePath
   }
   return queueFilePaths[0] ?? null
 }
