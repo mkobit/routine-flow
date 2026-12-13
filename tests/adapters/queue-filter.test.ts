@@ -480,5 +480,44 @@ describe('filterQueueCandidates', () => {
 
       expect(result.map(c => c.path)).toEqual(['active-custom.md'])
     })
+
+    test('retains future-deferred candidates when includeDeferred is true while still applying property filters', () => {
+      const evalTime = Temporal.Instant.from('2026-09-26T12:00:00Z')
+      const candidates = [
+        candidate({
+          path: 'deferred-work.md',
+          frontmatter: {
+            'routine-status': 'deferred',
+            'routine-due': '2026-09-26T14:00:00Z',
+          },
+          getValue: propId => (propId === 'note.type' ? { toString: () => 'work' } : null),
+        }),
+        candidate({
+          path: 'deferred-personal.md',
+          frontmatter: {
+            'routine-status': 'deferred',
+            'routine-due': '2026-09-26T14:00:00Z',
+          },
+          getValue: propId => (propId === 'note.type' ? { toString: () => 'personal' } : null),
+        }),
+        candidate({
+          path: 'ready-work.md',
+          frontmatter: {
+            'routine-status': 'pending',
+          },
+          getValue: propId => (propId === 'note.type' ? { toString: () => 'work' } : null),
+        }),
+      ]
+
+      const result = filterQueueCandidates(
+        { kind: FOCUS_PHASE_KIND },
+        undefined,
+        candidates,
+        evalTime,
+        { includeDeferred: true },
+      )
+
+      expect(result.map(c => c.path)).toEqual(['deferred-work.md', 'ready-work.md'])
+    })
   })
 })

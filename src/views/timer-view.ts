@@ -594,7 +594,10 @@ export class RoutineTimerView extends BasesView {
         this.plugin.fallbackTaskSources?.clearForSource(phase.taskSourceId)
         const badgeProps = phase.badges?.map(b => b.property) ?? []
         const extraPropertiesLens = badgeProps.length > 0 ? badgeProps : undefined
-        const filteredEntries = filterQueueCandidates(phase, this.config, candidates, undefined, { statusProperty })
+        const filteredEntries = filterQueueCandidates(phase, this.config, candidates, undefined, {
+          statusProperty,
+          includeDeferred: true,
+        })
         this.registeredSnapshots.set(phase.taskSourceId, {
           entries: filteredEntries,
           extraPropertiesLens,

@@ -2598,5 +2598,144 @@ describe('Timer view decomposition', () => {
       await store.dispatch({ type: 'stop' })
       expect(primaryButtonText()).toBe('Start')
     })
+
+    test('RoutineTimerView refreshes deferred tasks when due time arrives without metadata edit or remount (mounted and Kanban fallback)', async () => {
+      const { EngineStore } = await import('../../src/timer/store')
+      const { createTaskSourceRegistry } = await import('../../src/timer/task-source-registry')
+      const { DEFAULT_PHASE_GRAPH } = await import('../../src/timer/phase-graph-query')
+      const { FallbackTaskSourceManager } = await import('../../src/adapters/obsidian/bases/fallback-task-sources')
+
+      let currentTime = Temporal.Instant.from('2026-09-26T10:00:00Z')
+      const nowSpy = spyOn(Temporal.Now, 'instant').mockImplementation(() => currentTime)
+
+      try {
+        const registry = createTaskSourceRegistry()
+        const fallbackTaskSources = new FallbackTaskSourceManager(registry)
+        const store = new EngineStore(DEFAULT_PHASE_GRAPH, {
+          taskSourceRegistry: registry,
+        })
+
+        const frontmatters: Record<string, Record<string, unknown>> = {
+          'Tasks/Ready.md': { 'routine-status': 'pending', 'routine-priority': 1 },
+          'Tasks/Deferred.md': {
+            'routine-status': 'deferred',
+            'routine-due': '2026-09-26T10:05:00Z',
+            'routine-priority': 2,
+          },
+          'Tasks/Done.md': { 'routine-status': 'done', 'routine-priority': 3 },
+          'Tasks/Other.md': { 'routine-status': 'pending' },
+        }
+        const mockApp = {
+          vault: {
+            getFiles: () => [],
+            getMarkdownFiles: () => [],
+            getFileByPath: () => null,
+          },
+          metadataCache: {
+            getFileCache: (file: { readonly path: string }) => ({ frontmatter: frontmatters[file.path] }),
+          },
+          renderContext: { isMockRenderContext: true },
+        }
+        const mockPlugin = {
+          app: mockApp,
+          store,
+          settings: {
+            progressMeterStyle: 'radial' as const,
+            statusProperty: 'routine-status',
+            doneStatusValue: 'done',
+          },
+          taskSourceRegistry: registry,
+          fallbackTaskSources,
+          formulaPredicateRegistry: { get: () => undefined },
+          activateView: async () => {},
+        }
+
+        const containerEl = new MockElement()
+        // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- mock view creation
+        const timerView = new RoutineTimerViewClass({} as unknown as QueryController, asElement(containerEl), mockPlugin as unknown as RoutineFlowPlugin)
+        const entries = [
+          {
+            file: { path: 'Tasks/Ready.md', basename: 'Ready' },
+            getValue: (propId: BasesPropertyId) => (propId === 'note.type' ? makeMockValue('work').value : null),
+          },
+          {
+            file: { path: 'Tasks/Deferred.md', basename: 'Deferred' },
+            getValue: (propId: BasesPropertyId) => (propId === 'note.type' ? makeMockValue('work').value : null),
+          },
+          {
+            file: { path: 'Tasks/Done.md', basename: 'Done' },
+            getValue: (propId: BasesPropertyId) => (propId === 'note.type' ? makeMockValue('work').value : null),
+          },
+          {
+            // Excluded by native/phase queue filter (note.type !== 'work')
+            file: { path: 'Tasks/Other.md', basename: 'Other' },
+            getValue: (propId: BasesPropertyId) => (propId === 'note.type' ? makeMockValue('personal').value : null),
+          },
+        ]
+
+        Reflect.set(timerView, 'config', {
+          get: () => undefined,
+          getAsPropertyId: () => null,
+          getSort: () => [],
+          getOrder: () => [],
+          getDisplayName: (propId: BasesPropertyId) => propId,
+        })
+        Reflect.set(timerView, 'data', { data: entries })
+
+        timerView.onload()
+        timerView.onDataUpdated()
+
+        const focusTaskSourceId = DEFAULT_PHASE_GRAPH.phases[0]?.taskSourceId
+        expect(focusTaskSourceId).toBeDefined()
+
+        // Before due time (10:00 < 10:05): Deferred.md is excluded; Ready.md and Done.md are present; Other.md is filtered out.
+        const beforeDueQueue = registry.resolve(focusTaskSourceId!)?.getQueue() ?? []
+        expect(beforeDueQueue.map(i => [i.sourcePath, i.cycleStatus])).toEqual([
+          ['Tasks/Ready.md', 'pending'],
+          ['Tasks/Done.md', 'done'],
+        ])
+        expect(findAllDescendants(containerEl, 'routine-task-name').map(el => el.getText())).toEqual(['Ready', 'Done'])
+
+        // Advance time to due time (10:05) without any metadata edit or remount.
+        currentTime = Temporal.Instant.from('2026-09-26T10:05:00Z')
+
+        const afterDueQueue = registry.resolve(focusTaskSourceId!)?.getQueue() ?? []
+        expect(afterDueQueue.map(i => [i.sourcePath, i.cycleStatus])).toEqual([
+          ['Tasks/Ready.md', 'pending'],
+          ['Tasks/Deferred.md', 'pending'],
+          ['Tasks/Done.md', 'done'],
+        ])
+
+        // Triggering a queue refresh on the mounted view renders Deferred without onDataUpdated or remount.
+        await store.dispatch({ type: 'start' })
+        expect(findAllDescendants(containerEl, 'routine-task-name').map(el => el.getText())).toEqual(['Ready', 'Deferred', 'Done'])
+
+        // Reset time before due time, re-register, then switch away (e.g. to Kanban) by unmounting the view while running.
+        currentTime = Temporal.Instant.from('2026-09-26T10:00:00Z')
+        timerView.onDataUpdated()
+        expect(registry.resolve(focusTaskSourceId!)?.getQueue().map(i => i.sourcePath)).toEqual([
+          'Tasks/Ready.md',
+          'Tasks/Done.md',
+        ])
+
+        timerView.onunload()
+
+        // Fallback task source retains the deferred row: excluded before due time, included at due time.
+        expect(registry.resolve(focusTaskSourceId!)?.getQueue().map(i => i.sourcePath)).toEqual([
+          'Tasks/Ready.md',
+          'Tasks/Done.md',
+        ])
+
+        currentTime = Temporal.Instant.from('2026-09-26T10:05:00Z')
+        expect(registry.resolve(focusTaskSourceId!)?.getQueue().map(i => [i.sourcePath, i.cycleStatus])).toEqual([
+          ['Tasks/Ready.md', 'pending'],
+          ['Tasks/Deferred.md', 'pending'],
+          ['Tasks/Done.md', 'done'],
+        ])
+      }
+      finally {
+        nowSpy.mockRestore()
+      }
+    })
   })
 })
