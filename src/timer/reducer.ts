@@ -175,13 +175,15 @@ export function deriveHookEvents(
         { event: 'onExit', phase: prevPhase, phaseInstanceId: closedInstanceId },
       ]
     }
-    if (prevState.currentPhaseId !== nextState.currentPhaseId) {
+    const prevInstanceId = prevState.session.currentInstance?.id
+    const nextInstanceId = nextState.session?.currentInstance?.id
+    if (prevInstanceId !== undefined && nextInstanceId !== undefined && prevInstanceId !== nextInstanceId) {
       const nextPhase = requirePhaseById(graph, nextState.currentPhaseId)
       const closedInstanceId = requireLastClosedInstanceId(nextState, prevPhase)
       return [
         { event: 'onComplete', phase: prevPhase, phaseInstanceId: closedInstanceId },
         { event: 'onExit', phase: prevPhase, phaseInstanceId: closedInstanceId },
-        { event: 'onEnter', phase: nextPhase, phaseInstanceId: requireCurrentInstanceId(nextState, nextPhase) },
+        { event: 'onEnter', phase: nextPhase, phaseInstanceId: nextInstanceId },
       ]
     }
     return []

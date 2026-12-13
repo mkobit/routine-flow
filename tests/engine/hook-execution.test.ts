@@ -650,3 +650,173 @@ describe('HookContext instance/session sourcing', () => {
     expect(seenSession?.endedAt).not.toBeNull()
   })
 })
+
+describe('self-transition hook firing', () => {
+  function buildSelfTransitionGraph(options: {
+    readonly completionPolicy?: { kind: 'manualClear' } | { kind: 'noOp' } | null
+    readonly durationSeconds?: number
+    readonly transitionCondition?: { readonly kind: 'always' } | { readonly kind: 'queueExhausted' }
+  } = {}): PhaseGraph {
+    return PhaseGraphSchema.parse({
+      id: 'self-loop',
+      name: 'Self-loop graph',
+      phases: [
+        PhaseSchema.parse({
+          id: 'focus',
+          label: 'Focus',
+          kind: 'focus',
+          duration: Temporal.Duration.from({ seconds: options.durationSeconds ?? 1 }),
+          taskSourceId: null,
+          completionPolicy: options.completionPolicy ?? null,
+          notification: null,
+          logTarget: { kind: 'activeItem' },
+          onEnter: hookRef('enter'),
+          onComplete: hookRef('complete'),
+          onSkip: hookRef('skip'),
+          onExit: hookRef('exit'),
+        }),
+      ],
+      transitions: [
+        { fromPhaseId: 'focus', toPhaseId: 'focus', condition: options.transitionCondition ?? { kind: 'always' } },
+      ],
+    })
+  }
+
+  function createRecordedHookRegistry() {
+    let calls: readonly { readonly event: string, readonly instanceId: string }[] = []
+    const record = (event: string) => async (context: HookContext) => {
+      calls = [...calls, { event, instanceId: context.instance.id }]
+      return []
+    }
+    const registry = createFakeRegistry({
+      complete: record('onComplete'),
+      skip: record('onSkip'),
+      exit: record('onExit'),
+      enter: record('onEnter'),
+    })
+    return {
+      registry,
+      calls: () => calls,
+      reset: () => {
+        calls = []
+      },
+    }
+  }
+
+  test('timed tick completion of a self-transition fires onComplete, onExit, and onEnter once with old and new instance IDs', async () => {
+    const recorder = createRecordedHookRegistry()
+    const graph = buildSelfTransitionGraph({ durationSeconds: 1 })
+    const store = new EngineStore(graph, { hookRegistry: recorder.registry, port: createFakePort() })
+    await store.dispatch({ type: 'start' })
+    const oldInstanceId = store.getState().session?.currentInstance?.id
+    expect(oldInstanceId).toBeDefined()
+    recorder.reset()
+
+    const applications = await store.dispatch({ type: 'tick' })
+    const newInstanceId = store.getState().session?.currentInstance?.id
+    const closedInstanceId = store.getState().session?.history.at(-1)?.id
+
+    expect(newInstanceId).toBeDefined()
+    expect(newInstanceId).not.toBe(oldInstanceId)
+    expect(closedInstanceId).toBe(oldInstanceId)
+    expect(applications.map(a => a.event)).toEqual(['onComplete', 'onExit', 'onEnter'])
+    expect(recorder.calls()).toEqual([
+      { event: 'onComplete', instanceId: oldInstanceId! },
+      { event: 'onExit', instanceId: oldInstanceId! },
+      { event: 'onEnter', instanceId: newInstanceId! },
+    ])
+  })
+
+  test('explicit finish-phase of a self-transition fires onComplete, onExit, and onEnter once with old and new instance IDs', async () => {
+    const recorder = createRecordedHookRegistry()
+    const graph = buildSelfTransitionGraph({ durationSeconds: 60 })
+    const store = new EngineStore(graph, { hookRegistry: recorder.registry, port: createFakePort() })
+    await store.dispatch({ type: 'start' })
+    const oldInstanceId = store.getState().session?.currentInstance?.id
+    expect(oldInstanceId).toBeDefined()
+    recorder.reset()
+
+    const applications = await store.dispatch({ type: 'finish-phase' })
+    const newInstanceId = store.getState().session?.currentInstance?.id
+
+    expect(newInstanceId).toBeDefined()
+    expect(newInstanceId).not.toBe(oldInstanceId)
+    expect(applications.map(a => a.event)).toEqual(['onComplete', 'onExit', 'onEnter'])
+    expect(recorder.calls()).toEqual([
+      { event: 'onComplete', instanceId: oldInstanceId! },
+      { event: 'onExit', instanceId: oldInstanceId! },
+      { event: 'onEnter', instanceId: newInstanceId! },
+    ])
+  })
+
+  test('set-queue-exhausted self-transition fires onComplete, onExit, and onEnter once with old and new instance IDs', async () => {
+    const recorder = createRecordedHookRegistry()
+    const graph = buildSelfTransitionGraph({ durationSeconds: 60, transitionCondition: { kind: 'queueExhausted' } })
+    const store = new EngineStore(graph, { hookRegistry: recorder.registry, port: createFakePort() })
+    await store.dispatch({ type: 'start' })
+    const oldInstanceId = store.getState().session?.currentInstance?.id
+    expect(oldInstanceId).toBeDefined()
+    recorder.reset()
+
+    const applications = await store.dispatch({ type: 'set-queue-exhausted', exhausted: true })
+    const newInstanceId = store.getState().session?.currentInstance?.id
+
+    expect(newInstanceId).toBeDefined()
+    expect(newInstanceId).not.toBe(oldInstanceId)
+    expect(applications.map(a => a.event)).toEqual(['onComplete', 'onExit', 'onEnter'])
+    expect(recorder.calls()).toEqual([
+      { event: 'onComplete', instanceId: oldInstanceId! },
+      { event: 'onExit', instanceId: oldInstanceId! },
+      { event: 'onEnter', instanceId: newInstanceId! },
+    ])
+  })
+
+  test('advance-phase from running on a self-transition fires onSkip, onExit, and onEnter once with old and new instance IDs', async () => {
+    const recorder = createRecordedHookRegistry()
+    const graph = buildSelfTransitionGraph({ durationSeconds: 60 })
+    const store = new EngineStore(graph, { hookRegistry: recorder.registry, port: createFakePort() })
+    await store.dispatch({ type: 'start' })
+    const oldInstanceId = store.getState().session?.currentInstance?.id
+    expect(oldInstanceId).toBeDefined()
+    recorder.reset()
+
+    const applications = await store.dispatch({ type: 'advance-phase' })
+    const newInstanceId = store.getState().session?.currentInstance?.id
+
+    expect(newInstanceId).toBeDefined()
+    expect(newInstanceId).not.toBe(oldInstanceId)
+    expect(applications.map(a => a.event)).toEqual(['onSkip', 'onExit', 'onEnter'])
+    expect(recorder.calls()).toEqual([
+      { event: 'onSkip', instanceId: oldInstanceId! },
+      { event: 'onExit', instanceId: oldInstanceId! },
+      { event: 'onEnter', instanceId: newInstanceId! },
+    ])
+  })
+
+  test('manualClear self-transition halts on onComplete then fires onExit and onEnter on advance-phase', async () => {
+    const recorder = createRecordedHookRegistry()
+    const graph = buildSelfTransitionGraph({ durationSeconds: 1, completionPolicy: { kind: 'manualClear' } })
+    const store = new EngineStore(graph, { hookRegistry: recorder.registry, port: createFakePort() })
+    await store.dispatch({ type: 'start' })
+    const oldInstanceId = store.getState().session?.currentInstance?.id
+    expect(oldInstanceId).toBeDefined()
+    recorder.reset()
+
+    const tickApps = await store.dispatch({ type: 'tick' })
+    expect(store.getState().status).toBe('completed')
+    expect(tickApps.map(a => a.event)).toEqual(['onComplete'])
+    expect(recorder.calls()).toEqual([{ event: 'onComplete', instanceId: oldInstanceId! }])
+
+    recorder.reset()
+    const advanceApps = await store.dispatch({ type: 'advance-phase' })
+    const newInstanceId = store.getState().session?.currentInstance?.id
+
+    expect(newInstanceId).toBeDefined()
+    expect(newInstanceId).not.toBe(oldInstanceId)
+    expect(advanceApps.map(a => a.event)).toEqual(['onExit', 'onEnter'])
+    expect(recorder.calls()).toEqual([
+      { event: 'onExit', instanceId: oldInstanceId! },
+      { event: 'onEnter', instanceId: newInstanceId! },
+    ])
+  })
+})
