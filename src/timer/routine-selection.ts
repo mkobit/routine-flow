@@ -25,36 +25,49 @@ export function resolveRoutineGraph(fileContent: string): RoutineResolution {
 
 /**
  * Whether clicking Start should load+start immediately, or confirm first.
- * Any status other than `'stopped'` (including paused or completed) holds
- * session progress that switching routines would discard.
+ * Active statuses (`'running'`, `'paused'`, `'completed'`) hold session
+ * progress that switching routines would discard.
  */
 export function decideStartAction(
   active: { readonly graphId: PhaseGraphId, readonly status: EngineStatus },
   requestedGraphId: PhaseGraphId,
 ): 'start' | 'confirm' {
-  const sessionInProgress = active.status !== 'stopped'
+  const sessionInProgress = active.status !== 'stopped' && active.status !== 'ended'
   const sameRoutine = active.graphId === requestedGraphId
   return sessionInProgress && !sameRoutine ? 'confirm' : 'start'
 }
 
 /**
- * Resolves the primary transport button label for a RoutineTimerView leaf.
+ * Resolves the primary transport button label for a RoutineTimerView leaf,
+ * or `null` when no primary transport action applies (e.g. `'completed'`, where
+ * `Clear` and `Reset` are shown instead).
  * - Active & running -> 'Pause'
  * - Active & paused -> 'Resume' (matches RoutineSidePanelView)
+ * - Active & completed -> null
+ * - Active & ended -> 'Restart'
  * - Inactive while another routine holds progress -> 'Switch routine'
  * - Otherwise -> 'Start'
  */
 export function getPrimaryTransportLabel(
   isViewRoutineActive: boolean,
   status: EngineStatus,
-): 'Pause' | 'Resume' | 'Switch routine' | 'Start' {
-  if (isViewRoutineActive && status === 'running') {
-    return 'Pause'
+): 'Pause' | 'Resume' | 'Restart' | 'Switch routine' | 'Start' | null {
+  if (isViewRoutineActive) {
+    if (status === 'running') {
+      return 'Pause'
+    }
+    if (status === 'paused') {
+      return 'Resume'
+    }
+    if (status === 'completed') {
+      return null
+    }
+    if (status === 'ended') {
+      return 'Restart'
+    }
+    return 'Start'
   }
-  if (isViewRoutineActive && status === 'paused') {
-    return 'Resume'
-  }
-  if (!isViewRoutineActive && status !== 'stopped') {
+  if (status !== 'stopped' && status !== 'ended') {
     return 'Switch routine'
   }
   return 'Start'

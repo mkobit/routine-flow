@@ -1217,4 +1217,65 @@ describe('timed phase expiration and elapsed tick handling', () => {
     expect(finalState.currentPhaseId).toBe(breakId)
     expect(finalState.session?.history.at(-1)?.endedAt?.toString()).toBe('2026-01-01T00:05:06.5Z')
   })
+
+  test('start and resume do not mark a manual-clear completed phase running', () => {
+    const graph = buildTwoPhaseGraph({
+      duration: Temporal.Duration.from({ seconds: 10 }),
+      onCompletion: 'waitForManual',
+    })
+    const started = engineReducer(initialEngineState(graph), { type: 'start', now }, graph)
+    const completed = engineReducer(started, { type: 'finish-phase', now: now.add({ seconds: 5 }) }, graph)
+    expect(completed.status).toBe('completed')
+
+    const afterResume = engineReducer(completed, { type: 'resume' }, graph)
+    expect(afterResume).toBe(completed)
+    expect(afterResume.status).toBe('completed')
+
+    const afterStart = engineReducer(completed, { type: 'start', filePath: 'task.md', now: now.add({ seconds: 6 }) }, graph)
+    expect(afterStart).toBe(completed)
+    expect(afterStart.status).toBe('completed')
+
+    // Clearing via advance-phase moves on and records the completed instance in history
+    const advanced = engineReducer(completed, { type: 'advance-phase', now: now.add({ seconds: 7 }) }, graph)
+    expect(advanced.status).toBe('stopped')
+    expect(advanced.currentPhaseId).toBe(breakId)
+    expect(advanced.session?.history).toHaveLength(1)
+    expect(advanced.session?.history[0]?.endReason).toBe('completed')
+  })
+
+  test('resume is a no-op when routine has ended, and start opens a fresh session from the first phase', () => {
+    const graph = buildTwoPhaseGraph({
+      duration: Temporal.Duration.from({ seconds: 10 }),
+      onCompletion: 'autoAdvance',
+    })
+    let state = engineReducer(initialEngineState(graph), { type: 'start', now }, graph)
+    state = engineReducer(state, { type: 'finish-phase', now: now.add({ seconds: 10 }) }, graph)
+    state = engineReducer(state, { type: 'start', now: now.add({ seconds: 11 }) }, graph)
+    const endedAt = now.add({ seconds: 20 })
+    const ended = engineReducer(state, { type: 'finish-phase', now: endedAt }, graph)
+
+    expect(ended.status).toBe('ended')
+    expect(ended.session?.endedAt?.toString()).toBe(endedAt.toString())
+    expect(ended.session?.currentInstance).toBeNull()
+    expect(ended.session?.history).toHaveLength(2)
+
+    const afterResume = engineReducer(ended, { type: 'resume' }, graph)
+    expect(afterResume).toBe(ended)
+    expect(afterResume.status).toBe('ended')
+    expect(afterResume.session?.currentInstance).toBeNull()
+
+    const restartAt = now.add({ seconds: 30 })
+    const restarted = engineReducer(ended, { type: 'start', now: restartAt }, graph)
+    expect(restarted.status).toBe('running')
+    expect(restarted.currentPhaseId).toBe(focusId)
+    expect(restarted.remaining?.total({ unit: 'seconds' })).toBe(10)
+    expect(restarted.phaseVisitCounts).toEqual({})
+    expect(restarted.session).not.toBeNull()
+    expect(restarted.session?.id).not.toBe(ended.session?.id)
+    expect(restarted.session?.startedAt.toString()).toBe(restartAt.toString())
+    expect(restarted.session?.endedAt).toBeNull()
+    expect(restarted.session?.history).toEqual([])
+    expect(restarted.session?.currentInstance?.phaseId).toBe(focusId)
+    expect(restarted.session?.currentInstance?.endedAt).toBeNull()
+  })
 })

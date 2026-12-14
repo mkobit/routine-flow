@@ -79,6 +79,11 @@ describe('decideStartAction', () => {
     const action = decideStartAction({ graphId: defaultId, status: 'stopped' }, standupId)
     expect(action).toBe('start')
   })
+
+  test('starts immediately when a different routine has already ended (no in-progress session)', () => {
+    const action = decideStartAction({ graphId: defaultId, status: 'ended' }, standupId)
+    expect(action).toBe('start')
+  })
 })
 
 describe('getPrimaryTransportLabel', () => {
@@ -94,8 +99,12 @@ describe('getPrimaryTransportLabel', () => {
     expect(getPrimaryTransportLabel(true, 'paused')).toBe('Resume')
   })
 
-  test('returns Start when active routine is completed', () => {
-    expect(getPrimaryTransportLabel(true, 'completed')).toBe('Start')
+  test('returns null when active routine is completed (manual-clear uses Clear and Reset)', () => {
+    expect(getPrimaryTransportLabel(true, 'completed')).toBeNull()
+  })
+
+  test('returns Restart when active routine has ended', () => {
+    expect(getPrimaryTransportLabel(true, 'ended')).toBe('Restart')
   })
 
   test('returns Start when viewing an inactive routine and engine is stopped', () => {
@@ -112,5 +121,9 @@ describe('getPrimaryTransportLabel', () => {
 
   test('returns Switch routine when viewing an inactive routine while another is completed', () => {
     expect(getPrimaryTransportLabel(false, 'completed')).toBe('Switch routine')
+  })
+
+  test('returns Start when viewing an inactive routine while another has ended', () => {
+    expect(getPrimaryTransportLabel(false, 'ended')).toBe('Start')
   })
 })

@@ -419,12 +419,13 @@ export class RoutineTimerView extends BasesView {
     const controls = this.controlsSectionEl
     controls.empty()
 
-    if (isViewRoutineActive && state.status === 'running') {
+    const primaryLabel = getPrimaryTransportLabel(isViewRoutineActive, state.status)
+    if (primaryLabel === 'Pause') {
       const pauseBtn = controls.createEl('button', { text: 'Pause' })
       pauseBtn.addEventListener('click', () => void this.plugin.store.dispatch({ type: 'pause' }))
     }
-    else {
-      const playBtn = controls.createEl('button', { text: getPrimaryTransportLabel(isViewRoutineActive, state.status) })
+    else if (primaryLabel !== null) {
+      const playBtn = controls.createEl('button', { text: primaryLabel })
       playBtn.addEventListener('click', () => void this.handleStart(viewGraph))
     }
 

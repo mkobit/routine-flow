@@ -212,9 +212,13 @@ export class RoutineSidePanelView extends ItemView {
       const pauseBtn = controls.createEl('button', { text: 'Pause' })
       pauseBtn.addEventListener('click', () => void this.plugin.store.dispatch({ type: 'pause' }))
     }
-    else {
+    else if (state.status === 'paused') {
       const resumeBtn = controls.createEl('button', { text: 'Resume' })
       resumeBtn.addEventListener('click', () => void this.plugin.store.dispatch({ type: 'resume' }))
+    }
+    else if (state.status === 'ended') {
+      const restartBtn = controls.createEl('button', { text: 'Restart' })
+      restartBtn.addEventListener('click', () => void this.plugin.store.dispatch({ type: 'start' }))
     }
 
     if (state.status === 'running' && state.remaining === null) {
