@@ -9,10 +9,10 @@ import * as net from 'node:net'
 import * as fs from 'node:fs/promises'
 import { terminateProcess } from './process-lifecycle'
 import { enableMobileEmulation } from '../helpers/mobile'
+import { applyViewMode, type ViewMode } from '../../scripts/appearance'
 import obsidianVersion from '../obsidian-version.json' with { type: 'json' }
 
 const ROOT_DIR = path.resolve(import.meta.dirname, '../../')
-const CACHE_DIR = path.join(ROOT_DIR, '.obsidian-cache')
 
 function findFreePort(): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -114,14 +114,19 @@ async function acquireObsidian(
   listenPort: number,
   connectPort: number = listenPort,
   onProcSpawned?: (proc: ChildProcess) => void,
+  theme?: ViewMode,
 ): Promise<ObsidianResources> {
-  const launcher = new ObsidianLauncher({ cacheDir: CACHE_DIR })
+  const cacheDir = process.env.OBSIDIAN_CACHE_DIR || path.join(ROOT_DIR, '.obsidian-cache')
+  const launcher = new ObsidianLauncher({ cacheDir })
 
   const templateVault = process.env.ROUTINE_FLOW_E2E_VAULT
   if (!templateVault) {
     throw new Error('E2E global setup did not prepare a vault')
   }
   const copiedVault = await launcher.setupVault({ vault: templateVault, copy: true })
+  if (theme !== undefined) {
+    await applyViewMode(copiedVault, theme)
+  }
 
   const { proc, configDir } = await launcher.launch({
     appVersion: obsidianVersion.appVersion,
