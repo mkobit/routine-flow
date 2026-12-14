@@ -68,7 +68,7 @@ test.describe('capture screenshots for docs', () => {
 
     await page.locator('.side-dock-ribbon-action[aria-label="Open routine panel"]').click()
     const panel = page.locator('.routine-side-panel')
-    await expect(panel.locator('h2')).toHaveText(/^Focus: \d{2}:\d{2} \(running\)$/)
+    await expect(panel.locator('h2')).toHaveText(/^Focus \d{2}:\d{2} \(running\)$/)
     await expect(panel.locator('.routine-queue li').first()).toBeVisible()
 
     await page.screenshot({ path: shot('side-panel.png') })

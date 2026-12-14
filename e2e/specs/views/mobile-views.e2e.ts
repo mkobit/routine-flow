@@ -142,7 +142,7 @@ test.describe('mobile phase transitions', () => {
 
     await controls.getByRole('button', { name: 'Start' }).click()
     await closeMobileSidebars(page)
-    await expect(panel.locator('h2')).toHaveText(/^Warm-up: \d{2}:\d{2} \(running\)$/)
+    await expect(panel.locator('h2')).toHaveText(/^Warm-up \d{2}:\d{2} \(running\)$/)
 
     await dispatchAction(page, { type: 'advance-phase' })
     await expect(panel.locator('h2')).toHaveText('Set (stopped)')
@@ -155,7 +155,7 @@ test.describe('mobile phase transitions', () => {
     await expect(doneButton).toBeVisible()
     await doneButton.click()
 
-    await expect(panel.locator('h2')).toHaveText(/^Rest: \d{2}:\d{2} \(stopped\)$/)
+    await expect(panel.locator('h2')).toHaveText(/^Rest \d{2}:\d{2} \(stopped\)$/)
   })
 })
 
@@ -242,6 +242,6 @@ test.describe('mobile routine replace confirmation modal', () => {
     await expect(modal).toBeHidden()
     await closeMobileSidebars(page)
 
-    await expect(panel.locator('h2')).toHaveText(/^Warm-up: \d{2}:\d{2} \(running\)$/)
+    await expect(panel.locator('h2')).toHaveText(/^Warm-up \d{2}:\d{2} \(running\)$/)
   })
 })

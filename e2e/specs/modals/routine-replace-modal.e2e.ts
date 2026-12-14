@@ -59,6 +59,6 @@ test.describe('routine replace confirmation modal', () => {
     await modal.getByRole('button', { name: 'Replace' }).click()
     await expect(modal).toBeHidden()
 
-    await expect(panel.locator('h2')).toHaveText(/^Warm-up: \d{2}:\d{2} \(running\)$/)
+    await expect(panel.locator('h2')).toHaveText(/^Warm-up \d{2}:\d{2} \(running\)$/)
   })
 })
