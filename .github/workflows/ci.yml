@@ -5,6 +5,7 @@ on:
         branches: ["main"]
     pull_request:
         branches: ["**"]
+    workflow_dispatch: {}
 
 jobs:
     build:
@@ -38,6 +39,30 @@ jobs:
                       main.js
                       manifest.json
                       styles.css
+
+            - name: Package Plugin Bundle
+              shell: bash
+              run: |
+                  BUNDLE_ZIP="${{ steps.set-artifact-name.outputs.artifact-name }}.zip"
+                  zip -j "$BUNDLE_ZIP" main.js manifest.json styles.css
+                  {
+                      echo "### Experimental plugin bundle"
+                      echo ""
+                      echo "Download the \`${{ steps.set-artifact-name.outputs.artifact-name }}-bundle\` artifact (contains \`${BUNDLE_ZIP}\`) and extract it into your local test vault:"
+                      echo ""
+                      echo '```bash'
+                      echo "mkdir -p <vault>/.obsidian/plugins/routine-flow"
+                      echo "unzip -o ${BUNDLE_ZIP} -d <vault>/.obsidian/plugins/routine-flow/"
+                      echo '```'
+                      echo ""
+                      echo "Then reload or enable **Routine Flow** in Obsidian (**Settings -> Community plugins**)."
+                  } >> "$GITHUB_STEP_SUMMARY"
+
+            - name: Upload Plugin Bundle
+              uses: actions/upload-artifact@v7.0.2
+              with:
+                  name: ${{ steps.set-artifact-name.outputs.artifact-name }}-bundle
+                  path: ${{ steps.set-artifact-name.outputs.artifact-name }}.zip
 
     typecheck:
         runs-on: ubuntu-latest
