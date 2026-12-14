@@ -1,5 +1,5 @@
 import { test, expect, describe } from 'bun:test'
-import { decideStartAction, getPrimaryTransportLabel, resolveRoutineGraph } from '../../src/timer/routine-selection'
+import { decideStartAction, formatRoutineIssue, formatRoutineIssuePath, getPrimaryTransportLabel, resolveRoutineGraph } from '../../src/timer/routine-selection'
 import { PhaseGraphIdSchema } from '../../src/domain/phase/phase-graph'
 
 const defaultId = PhaseGraphIdSchema.parse('default')
@@ -125,5 +125,21 @@ describe('getPrimaryTransportLabel', () => {
 
   test('returns Start when viewing an inactive routine while another has ended', () => {
     expect(getPrimaryTransportLabel(false, 'ended')).toBe('Start')
+  })
+})
+
+describe('formatRoutineIssue', () => {
+  test('formats nested object and array segments into dot/bracket notation', () => {
+    expect(formatRoutineIssuePath(['phases', 0, 'duration'])).toBe('phases[0].duration')
+    expect(formatRoutineIssuePath(['id'])).toBe('id')
+    expect(formatRoutineIssuePath([])).toBe('')
+  })
+
+  test('prefixes issue message with formatted path when non-empty', () => {
+    expect(formatRoutineIssue({ path: ['phases', 1, 'label'], message: 'Required' })).toBe('phases[1].label: Required')
+  })
+
+  test('returns message alone when path is empty', () => {
+    expect(formatRoutineIssue({ path: [], message: 'Duplicate phase id' })).toBe('Duplicate phase id')
   })
 })

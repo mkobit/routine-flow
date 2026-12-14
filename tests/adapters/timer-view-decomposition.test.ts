@@ -3434,4 +3434,268 @@ describe('Timer view decomposition', () => {
       expect(mockDoc.activeElement).toBe(externalControl)
     })
   })
+
+  describe('Routine file error handling and retry (flow-7xf)', () => {
+    const validRoutineJson = (id: string, name: string): string => [
+      '```json',
+      JSON.stringify({
+        id,
+        name,
+        phases: [
+          {
+            id: 'focus',
+            label: 'Focus',
+            kind: 'focus',
+            duration: 'PT10M',
+            taskSourceId: null,
+            completionPolicy: null,
+            notification: null,
+            logTarget: { kind: 'activeItem' },
+            onEnter: null,
+            onComplete: null,
+            onSkip: null,
+            onExit: null,
+          },
+        ],
+        transitions: [{ fromPhaseId: 'focus', toPhaseId: 'focus', condition: { kind: 'always' } }],
+      }),
+      '```',
+    ].join('\n')
+
+    const collectText = (el: MockElement): string => {
+      const own = el.getText()
+      const childText = el.children.map(collectText).join(' ')
+      return [own, childText].filter(Boolean).join(' ')
+    }
+
+    const findButtonByText = (root: MockElement, text: string): MockElement | undefined => {
+      if (root.tagName === 'BUTTON' && root.getText() === text) {
+        return root
+      }
+      for (const child of root.children) {
+        const match = findButtonByText(child, text)
+        if (match !== undefined) {
+          return match
+        }
+      }
+      return undefined
+    }
+
+    const flushMicrotasks = async (): Promise<void> => {
+      await new Promise(resolve => setTimeout(resolve, 0))
+    }
+
+    test('surfaces Zod schema validation issue paths and messages in the error view', async () => {
+      const { EngineStore: StoreClass } = await import('../../src/timer/store')
+      const { DEFAULT_PHASE_GRAPH } = await import('../../src/timer/phase-graph-query')
+      const { RoutineTimerView: TimerViewClass } = await import('../../src/views/timer-view')
+
+      const store = new StoreClass(DEFAULT_PHASE_GRAPH)
+      const containerEl = new MockElement()
+      const invalidRoutine = [
+        '```json',
+        JSON.stringify({
+          id: 'bad-routine',
+          name: 'Bad routine',
+          phases: [
+            {
+              id: 'p1',
+              kind: 'not-a-valid-kind',
+              duration: 'PT5M',
+              taskSourceId: null,
+            },
+          ],
+          transitions: [],
+        }),
+        '```',
+      ].join('\n')
+
+      const fakeFile = { path: 'routines/invalid.md', basename: 'invalid', extension: 'md' }
+      const appStub = {
+        vault: {
+          getFiles: () => [],
+          getMarkdownFiles: () => [],
+          getFileByPath: (path: string) => (path === fakeFile.path ? fakeFile : null),
+          cachedRead: async () => invalidRoutine,
+        },
+        metadataCache: { getFileCache: () => null },
+      }
+
+      const pluginStub = {
+        app: appStub,
+        settings: { clockSpeedMultiplier: 1, progressMeterStyle: 'ring' },
+        store,
+        taskSourceRegistry: { resolve: () => undefined, register: () => {} },
+        formulaPredicateRegistry: { get: () => undefined },
+        activateView: async () => {},
+      }
+
+      const timerView = new TimerViewClass(
+        // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- test stub
+        {} as unknown as QueryController,
+        asElement(containerEl),
+        // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- test stub
+        pluginStub as unknown as RoutineFlowPlugin,
+      )
+      Reflect.set(timerView, 'config', { get: (key: string) => (key === 'routineFile' ? fakeFile.path : undefined) })
+      timerView.onload()
+      await flushMicrotasks()
+
+      expect(containerEl.dataset.routineState).toBe('error')
+      const errorEl = findDescendant(containerEl, 'routine-error')
+      expect(errorEl).toBeDefined()
+      const issuesEl = findDescendant(containerEl, 'routine-error-issues')
+      expect(issuesEl).toBeDefined()
+      const issuesText = issuesEl ? collectText(issuesEl) : ''
+      expect(issuesText).toContain('phases[0].name')
+      expect(issuesText).toContain('phases[0].label')
+      expect(issuesText).toContain('Invalid input: expected string, received undefined')
+      expect(findButtonByText(containerEl, 'Retry')).toBeDefined()
+    })
+
+    test('transitions to error on failed file read and reloads the same path when Retry is clicked', async () => {
+      const { EngineStore: StoreClass } = await import('../../src/timer/store')
+      const { DEFAULT_PHASE_GRAPH } = await import('../../src/timer/phase-graph-query')
+      const { RoutineTimerView: TimerViewClass } = await import('../../src/views/timer-view')
+
+      const store = new StoreClass(DEFAULT_PHASE_GRAPH)
+      const containerEl = new MockElement()
+      const fakeFile = { path: 'routines/flaky.md', basename: 'flaky', extension: 'md' }
+
+      let readAttempt = 0
+      const appStub = {
+        vault: {
+          getFiles: () => [],
+          getMarkdownFiles: () => [],
+          getFileByPath: (path: string) => (path === fakeFile.path ? fakeFile : null),
+          cachedRead: async () => {
+            readAttempt += 1
+            if (readAttempt === 1) {
+              throw new Error('EACCES: permission denied')
+            }
+            return validRoutineJson('flaky-routine', 'Flaky routine')
+          },
+        },
+        metadataCache: { getFileCache: () => null },
+      }
+
+      const pluginStub = {
+        app: appStub,
+        settings: { clockSpeedMultiplier: 1, progressMeterStyle: 'ring' },
+        store,
+        taskSourceRegistry: { resolve: () => undefined, register: () => {} },
+        formulaPredicateRegistry: { get: () => undefined },
+        activateView: async () => {},
+      }
+
+      const timerView = new TimerViewClass(
+        // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- test stub
+        {} as unknown as QueryController,
+        asElement(containerEl),
+        // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- test stub
+        pluginStub as unknown as RoutineFlowPlugin,
+      )
+      Reflect.set(timerView, 'config', { get: (key: string) => (key === 'routineFile' ? fakeFile.path : undefined) })
+      timerView.onload()
+      await flushMicrotasks()
+
+      expect(containerEl.dataset.routineState).toBe('error')
+      const errorEl = findDescendant(containerEl, 'routine-error')
+      expect(errorEl).toBeDefined()
+      expect(errorEl ? collectText(errorEl) : '').toContain('EACCES: permission denied')
+
+      const retryBtn = findButtonByText(containerEl, 'Retry')
+      expect(retryBtn).toBeDefined()
+      retryBtn?.click()
+      expect(containerEl.dataset.routineState).toBe('loading')
+
+      await flushMicrotasks()
+      expect(readAttempt).toBe(2)
+      expect(containerEl.dataset.routineState).toBe('loaded')
+      expect(containerEl.dataset.viewGraphId).toBe('flaky-routine')
+    })
+
+    test('ignores stale async routine load results when selection changes or retries, and preserves active store runs', async () => {
+      const { EngineStore: StoreClass } = await import('../../src/timer/store')
+      const { DEFAULT_PHASE_GRAPH } = await import('../../src/timer/phase-graph-query')
+      const { RoutineTimerView: TimerViewClass } = await import('../../src/views/timer-view')
+
+      const store = new StoreClass(DEFAULT_PHASE_GRAPH)
+      await store.dispatch({ type: 'start' })
+      const initialRemaining = store.getState().remaining
+
+      const containerEl = new MockElement()
+      const fileA = { path: 'routines/a.md', basename: 'a', extension: 'md' }
+      const fileB = { path: 'routines/b.md', basename: 'b', extension: 'md' }
+
+      let resolveA: ((content: string) => void) | undefined
+      const deferredA = new Promise<string>((resolve) => {
+        resolveA = resolve
+      })
+
+      let configuredPath: string | null = fileA.path
+      const appStub = {
+        vault: {
+          getFiles: () => [],
+          getMarkdownFiles: () => [],
+          getFileByPath: (path: string) => {
+            if (path === fileA.path) {
+              return fileA
+            }
+            if (path === fileB.path) {
+              return fileB
+            }
+            return null
+          },
+          cachedRead: async (file: TFileType) => {
+            if (file.path === fileA.path) {
+              return deferredA
+            }
+            return validRoutineJson('routine-b', 'Routine B')
+          },
+        },
+        metadataCache: { getFileCache: () => null },
+      }
+
+      const pluginStub = {
+        app: appStub,
+        settings: { clockSpeedMultiplier: 1, progressMeterStyle: 'ring' },
+        store,
+        taskSourceRegistry: { resolve: () => undefined, register: () => {} },
+        formulaPredicateRegistry: { get: () => undefined },
+        activateView: async () => {},
+      }
+
+      const timerView = new TimerViewClass(
+        // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- test stub
+        {} as unknown as QueryController,
+        asElement(containerEl),
+        // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- test stub
+        pluginStub as unknown as RoutineFlowPlugin,
+      )
+      Reflect.set(timerView, 'config', { get: (key: string) => (key === 'routineFile' ? configuredPath : undefined) })
+      timerView.onload()
+      expect(containerEl.dataset.routineState).toBe('loading')
+
+      // Switch to B while A is still in-flight
+      configuredPath = fileB.path
+      timerView.onDataUpdated()
+      await flushMicrotasks()
+
+      expect(containerEl.dataset.routineState).toBe('loaded')
+      expect(containerEl.dataset.viewGraphId).toBe('routine-b')
+
+      // Now stale A resolves — must be ignored
+      resolveA?.(validRoutineJson('routine-a', 'Routine A'))
+      await flushMicrotasks()
+
+      expect(containerEl.dataset.routineState).toBe('loaded')
+      expect(containerEl.dataset.viewGraphId).toBe('routine-b')
+
+      // Active run in store is preserved untouched
+      expect(store.getState().status).toBe('running')
+      expect(store.getState().remaining).toBe(initialRemaining)
+      expect(store.getGraph().id).toBe(DEFAULT_PHASE_GRAPH.id)
+    })
+  })
 })

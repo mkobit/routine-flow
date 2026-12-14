@@ -64,10 +64,26 @@
 }
 
 .routine-error {
+  align-items: flex-start;
+  flex-wrap: wrap;
   border-radius: var(--radius-m);
   background-color: var(--background-modifier-error);
   color: var(--text-error);
   font-size: var(--font-ui-small);
+}
+
+.routine-error-body {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.routine-error-issues {
+  margin: var(--size-4-1) 0 0;
+  padding-left: var(--size-4-4);
+}
+
+.routine-error-retry-btn {
+  flex-shrink: 0;
 }
 
 .routine-loading p,
