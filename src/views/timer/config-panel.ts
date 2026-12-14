@@ -1,5 +1,6 @@
 import { Setting } from 'obsidian'
 import type { App, BasesViewConfig } from 'obsidian'
+import { ROUTINE_CONTROL_ATTR } from './control-focus'
 import { renderStateIcon } from './state-icon'
 
 export interface ConfigBarOptions {
@@ -26,6 +27,7 @@ export function renderConfigBar(parent: HTMLElement, options: ConfigBarOptions):
     attr: {
       'aria-label': 'Configure view options',
       'title': 'Configure view options',
+      [ROUTINE_CONTROL_ATTR]: 'config',
     },
   })
   renderStateIcon(configToggleBtn, ['settings', 'gear', 'sliders-horizontal'])

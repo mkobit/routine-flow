@@ -11,6 +11,7 @@ import { handleSelectorWinner } from '../timer/selector-winner'
 import { ResetConfirmModal } from './reset-confirm-modal'
 import { renderStageProgress, renderGuidanceChecklist } from './timer/stage-progress-panel'
 import { renderQueuePanel } from './timer/queue-panel'
+import { captureFocusedControlKey, restoreFocusedControl, ROUTINE_CONTROL_ATTR } from './timer/control-focus'
 
 export const SIDE_PANEL_VIEW_TYPE = 'routine-side-panel'
 
@@ -206,38 +207,60 @@ export class RoutineSidePanelView extends ItemView {
     }
 
     const controls = this.controlsSectionEl
+    const focusedControlKey = captureFocusedControlKey(controls)
     controls.empty()
 
     if (state.status === 'running') {
-      const pauseBtn = controls.createEl('button', { text: 'Pause' })
+      const pauseBtn = controls.createEl('button', {
+        text: 'Pause',
+        attr: { [ROUTINE_CONTROL_ATTR]: 'primary' },
+      })
       pauseBtn.addEventListener('click', () => void this.plugin.store.dispatch({ type: 'pause' }))
     }
     else if (state.status === 'paused') {
-      const resumeBtn = controls.createEl('button', { text: 'Resume' })
+      const resumeBtn = controls.createEl('button', {
+        text: 'Resume',
+        attr: { [ROUTINE_CONTROL_ATTR]: 'primary' },
+      })
       resumeBtn.addEventListener('click', () => void this.plugin.store.dispatch({ type: 'resume' }))
     }
     else if (state.status === 'ended') {
-      const restartBtn = controls.createEl('button', { text: 'Restart' })
+      const restartBtn = controls.createEl('button', {
+        text: 'Restart',
+        attr: { [ROUTINE_CONTROL_ATTR]: 'primary' },
+      })
       restartBtn.addEventListener('click', () => void this.plugin.store.dispatch({ type: 'start' }))
     }
 
     if (state.status === 'running' && state.remaining === null) {
-      const doneBtn = controls.createEl('button', { text: 'Done' })
+      const doneBtn = controls.createEl('button', {
+        text: 'Done',
+        attr: { [ROUTINE_CONTROL_ATTR]: 'done' },
+      })
       doneBtn.addEventListener('click', () => void this.plugin.store.dispatch({ type: 'finish-phase' }))
     }
 
     // 'completed' only occurs for a manualClear-policy phase; without this, no UI path advances past it.
     if (state.status === 'completed') {
-      const clearBtn = controls.createEl('button', { text: 'Clear' })
+      const clearBtn = controls.createEl('button', {
+        text: 'Clear',
+        attr: { [ROUTINE_CONTROL_ATTR]: 'clear' },
+      })
       clearBtn.addEventListener('click', () => void this.plugin.store.dispatch({ type: 'advance-phase' }))
     }
 
-    const resetBtn = controls.createEl('button', { text: 'Reset' })
+    const resetBtn = controls.createEl('button', {
+      text: 'Reset',
+      attr: { [ROUTINE_CONTROL_ATTR]: 'reset' },
+    })
     resetBtn.addEventListener('click', () => void this.handleReset(graph.name))
 
     const speedEl = controls.createEl('select', {
       cls: 'routine-speed-select',
-      attr: { 'aria-label': 'Clock speed' },
+      attr: {
+        'aria-label': 'Clock speed',
+        [ROUTINE_CONTROL_ATTR]: 'speed',
+      },
     })
     const speedOptions = [
       { value: '1', label: '1x' },
@@ -258,6 +281,8 @@ export class RoutineSidePanelView extends ItemView {
       this.plugin.ticker.restart()
       void this.plugin.saveSettings()
     })
+
+    restoreFocusedControl(controls, focusedControlKey)
 
     // A phase with no taskSourceId has no queue at all (e.g. a rep-based workout phase).
     if (phase.taskSourceId === null) {

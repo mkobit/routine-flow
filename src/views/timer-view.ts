@@ -22,6 +22,7 @@ import { renderProgressMeter } from './timer/progress-meter'
 import { computeProgressFraction } from '../timer/progress'
 import type { ProgressMeterStyle } from '../timer/progress-meter-style'
 import { renderConfigBar, renderConfigPanel } from './timer/config-panel'
+import { captureFocusedControlKey, restoreFocusedControl, ROUTINE_CONTROL_ATTR } from './timer/control-focus'
 import { renderQueuePanel } from './timer/queue-panel'
 import { renderOrderedEntryProperties } from './timer/queue-entry-properties'
 import { getViewOptions } from './timer/view-options'
@@ -416,30 +417,46 @@ export class RoutineTimerView extends BasesView {
 
     // Controls
     const controls = this.controlsSectionEl
+    const focusedControlKey = captureFocusedControlKey(controls)
     controls.empty()
 
     const primaryLabel = getPrimaryTransportLabel(isViewRoutineActive, state.status)
     if (primaryLabel === 'Pause') {
-      const pauseBtn = controls.createEl('button', { text: 'Pause' })
+      const pauseBtn = controls.createEl('button', {
+        text: 'Pause',
+        attr: { [ROUTINE_CONTROL_ATTR]: 'primary' },
+      })
       pauseBtn.addEventListener('click', () => void this.plugin.store.dispatch({ type: 'pause' }))
     }
     else if (primaryLabel !== null) {
-      const playBtn = controls.createEl('button', { text: primaryLabel })
+      const playBtn = controls.createEl('button', {
+        text: primaryLabel,
+        attr: { [ROUTINE_CONTROL_ATTR]: 'primary' },
+      })
       playBtn.addEventListener('click', () => void this.handleStart(viewGraph))
     }
 
     if (isViewRoutineActive && state.status === 'running' && state.remaining === null) {
-      const doneBtn = controls.createEl('button', { text: 'Done' })
+      const doneBtn = controls.createEl('button', {
+        text: 'Done',
+        attr: { [ROUTINE_CONTROL_ATTR]: 'done' },
+      })
       doneBtn.addEventListener('click', () => void this.plugin.store.dispatch({ type: 'finish-phase' }))
     }
 
     // 'completed' only occurs for a manualClear-policy phase; without this, no UI path advances past it.
     if (isViewRoutineActive && state.status === 'completed') {
-      const clearBtn = controls.createEl('button', { text: 'Clear' })
+      const clearBtn = controls.createEl('button', {
+        text: 'Clear',
+        attr: { [ROUTINE_CONTROL_ATTR]: 'clear' },
+      })
       clearBtn.addEventListener('click', () => void this.plugin.store.dispatch({ type: 'advance-phase' }))
     }
 
-    const stopBtn = controls.createEl('button', { text: 'Reset' })
+    const stopBtn = controls.createEl('button', {
+      text: 'Reset',
+      attr: { [ROUTINE_CONTROL_ATTR]: 'reset' },
+    })
     stopBtn.addEventListener('click', () => void this.handleReset(graph.name))
 
     if (isCompact) {
@@ -448,6 +465,8 @@ export class RoutineTimerView extends BasesView {
         this.compactConfigPanelEl = this.renderConfigPanel(this.containerEl)
       }
     }
+
+    restoreFocusedControl(controls, focusedControlKey)
 
     // A phase with no taskSourceId has no queue at all (e.g. a rep-based workout phase) — nothing to render.
     // Compact bar layout also omits the queue so the embed stays a slim transport bar.
