@@ -53,7 +53,7 @@ test.describe('Chore blitz execution (flow-xne.6)', () => {
 
     // Start chore blitz routine
     await controls.getByRole('button', { name: 'Start' }).click()
-    await expect(panel.locator('h2')).toHaveText(/^Chore blitz sprint: \d{2}:\d{2} \(running\)$/)
+    await expect(panel.locator('h2')).toHaveText(/^Chore blitz sprint \d{2}:\d{2} \(running\)$/)
 
     // Queue header title and counter badge
     await expect(queue.locator('.routine-queue-header h3')).toHaveText('Work queue')
@@ -84,7 +84,7 @@ test.describe('Chore blitz execution (flow-xne.6)', () => {
 
     // Start chore blitz routine
     await controls.getByRole('button', { name: 'Start' }).click()
-    await expect(panel.locator('h2')).toHaveText(/^Chore blitz sprint: \d{2}:\d{2} \(running\)$/)
+    await expect(panel.locator('h2')).toHaveText(/^Chore blitz sprint \d{2}:\d{2} \(running\)$/)
 
     const counterBadge = queue.locator('.routine-queue-completed-badge')
     await expect(counterBadge).toHaveText('0 chores completed')
@@ -117,7 +117,7 @@ test.describe('Chore blitz execution (flow-xne.6)', () => {
     await doneBtn3.click()
 
     // Automated phase transition to wrap-up prior to 15-minute timer countdown expiry
-    await expect(panel.locator('h2')).toHaveText(/^Clean-up and wrap-up: \d{2}:\d{2} \(stopped\)$/, { timeout: 15_000 })
+    await expect(panel.locator('h2')).toHaveText(/^Clean-up and wrap-up \d{2}:\d{2} \(stopped\)$/, { timeout: 15_000 })
 
     // Celebration message renders on early queue exhaustion
     const celebration = panel.locator('.routine-blitz-celebration-text')

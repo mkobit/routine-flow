@@ -23,7 +23,7 @@ test.describe('routine replace confirmation modal', () => {
     // to a different routine below -- decideStartAction only confirms when a session is in
     // progress on a different graph (src/timer/routine-selection.ts).
     await page.locator('.workspace-leaf-content[data-type="bases"] .routine-controls').getByRole('button', { name: 'Start' }).click()
-    await expect(page.locator('.workspace-leaf-content[data-type="bases"] .routine-timer-panel h2')).toHaveText(/^Focus: \d{2}:\d{2} \(running\)$/)
+    await expect(page.locator('.workspace-leaf-content[data-type="bases"] .routine-timer-panel h2')).toHaveText(/^Focus \d{2}:\d{2} \(running\)$/)
 
     // Switch to the "Workout" sub-view (routines/workout-routine.md, graph id "workout") while
     // the default routine is still running -- wait for its own async routine-file load to
@@ -59,6 +59,6 @@ test.describe('routine replace confirmation modal', () => {
     await modal.getByRole('button', { name: 'Replace' }).click()
     await expect(modal).toBeHidden()
 
-    await expect(panel.locator('h2')).toHaveText(/^Warm-up: \d{2}:\d{2} \(running\)$/)
+    await expect(panel.locator('h2')).toHaveText(/^Warm-up \d{2}:\d{2} \(running\)$/)
   })
 })

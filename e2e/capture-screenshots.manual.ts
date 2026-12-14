@@ -51,7 +51,7 @@ test.describe('capture screenshots for docs', () => {
     const controls = page.locator('.workspace-leaf-content[data-type="bases"] .routine-controls')
     const panel = page.locator('.workspace-leaf-content[data-type="bases"] .routine-timer-panel')
     await controls.getByRole('button', { name: 'Start' }).click()
-    await expect(panel.locator('h2')).toHaveText(/^Focus: \d{2}:\d{2} \(running\)$/)
+    await expect(panel.locator('h2')).toHaveText(/^Focus \d{2}:\d{2} \(running\)$/)
 
     await page.screenshot({ path: shot('timer-running.png') })
   })
@@ -64,11 +64,11 @@ test.describe('capture screenshots for docs', () => {
     // leaves the main pane showing the Bases view instead of a blank "New tab".
     await openDefaultBasesView(page)
     await page.locator('.workspace-leaf-content[data-type="bases"] .routine-controls').getByRole('button', { name: 'Start' }).click()
-    await expect(page.locator('.workspace-leaf-content[data-type="bases"] .routine-timer-panel h2')).toHaveText(/^Focus: \d{2}:\d{2} \(running\)$/)
+    await expect(page.locator('.workspace-leaf-content[data-type="bases"] .routine-timer-panel h2')).toHaveText(/^Focus \d{2}:\d{2} \(running\)$/)
 
     await page.locator('.side-dock-ribbon-action[aria-label="Open routine panel"]').click()
     const panel = page.locator('.routine-side-panel')
-    await expect(panel.locator('h2')).toHaveText(/^Focus: \d{2}:\d{2} \(running\)$/)
+    await expect(panel.locator('h2')).toHaveText(/^Focus \d{2}:\d{2} \(running\)$/)
     await expect(panel.locator('.routine-queue li').first()).toBeVisible()
 
     await page.screenshot({ path: shot('side-panel.png') })
@@ -141,7 +141,7 @@ test.describe('capture screenshots for docs', () => {
     await expect(view).toHaveAttribute('data-view-graph-id', 'default')
 
     await page.locator('.workspace-leaf-content[data-type="bases"] .routine-controls').getByRole('button', { name: 'Start' }).click()
-    await expect(page.locator('.workspace-leaf-content[data-type="bases"] .routine-timer-panel h2')).toHaveText(/^Focus: \d{2}:\d{2} \(running\)$/)
+    await expect(page.locator('.workspace-leaf-content[data-type="bases"] .routine-timer-panel h2')).toHaveText(/^Focus \d{2}:\d{2} \(running\)$/)
 
     await selectBasesSubView(page, 'Workout')
     await expect(view).toHaveAttribute('data-view-graph-id', 'workout')

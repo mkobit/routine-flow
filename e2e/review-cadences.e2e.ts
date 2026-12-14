@@ -28,7 +28,7 @@ test.describe('Structured review cadences execution (flow-1t1.6)', () => {
 
     // Start Phase 1 (Inbox review) to initialize and bind the weekly-gtd routine graph
     await controls.getByRole('button', { name: 'Start' }).click()
-    await expect(panel.locator('h2')).toHaveText(/^Process inbox to zero: \d{2}:\d{2} \(running\)$/)
+    await expect(panel.locator('h2')).toHaveText(/^Process inbox to zero \d{2}:\d{2} \(running\)$/)
 
     // Stage progress stepper verification for Phase 1
     const steps = stageProgress.locator('.routine-stage-stepper .routine-stage-step')
@@ -73,7 +73,7 @@ test.describe('Structured review cadences execution (flow-1t1.6)', () => {
       return store?.dispatch({ type: 'advance-phase' })
     })
     await controls.getByRole('button', { name: 'Start' }).click()
-    await expect(panel.locator('h2')).toHaveText(/^Active project review: \d{2}:\d{2} \(running\)$/)
+    await expect(panel.locator('h2')).toHaveText(/^Active project review \d{2}:\d{2} \(running\)$/)
 
     // Stage progress updates for Phase 2
     await expect(steps.nth(0)).toHaveClass(/is-completed/)
@@ -100,7 +100,7 @@ test.describe('Structured review cadences execution (flow-1t1.6)', () => {
       return store?.dispatch({ type: 'advance-phase' })
     })
     await controls.getByRole('button', { name: 'Start' }).click()
-    await expect(panel.locator('h2')).toHaveText(/^Waiting-for follow-ups: \d{2}:\d{2} \(running\)$/)
+    await expect(panel.locator('h2')).toHaveText(/^Waiting-for follow-ups \d{2}:\d{2} \(running\)$/)
 
     // Stage progress updates for Phase 3
     await expect(steps.nth(0)).toHaveClass(/is-completed/)
@@ -128,7 +128,7 @@ test.describe('Structured review cadences execution (flow-1t1.6)', () => {
       return store?.dispatch({ type: 'advance-phase' })
     })
     await controls.getByRole('button', { name: 'Start' }).click()
-    await expect(panel.locator('h2')).toHaveText(/^Someday and maybe review: \d{2}:\d{2} \(running\)$/)
+    await expect(panel.locator('h2')).toHaveText(/^Someday and maybe review \d{2}:\d{2} \(running\)$/)
     await expect(steps.nth(3)).toHaveClass(/is-active/)
     await expect(stageProgress.locator('.routine-stage-progress-indicator')).toHaveAttribute('style', /width:\s*60%/)
 
@@ -153,7 +153,7 @@ test.describe('Structured review cadences execution (flow-1t1.6)', () => {
 
     // Start weekly GTD review on inbox-clear
     await controls.getByRole('button', { name: 'Start' }).click()
-    await expect(panel.locator('h2')).toHaveText(/^Process inbox to zero: \d{2}:\d{2} \(running\)$/)
+    await expect(panel.locator('h2')).toHaveText(/^Process inbox to zero \d{2}:\d{2} \(running\)$/)
 
     // Dispatch queueExhausted while running -> auto-advances to project-review
     await evaluateObsidian(page, (app) => {
@@ -164,7 +164,7 @@ test.describe('Structured review cadences execution (flow-1t1.6)', () => {
     })
 
     // Routine auto-advances to project-review and lands at status stopped per state machine
-    await expect(panel.locator('h2')).toHaveText(/^Active project review: \d{2}:\d{2} \(stopped\)$/)
+    await expect(panel.locator('h2')).toHaveText(/^Active project review \d{2}:\d{2} \(stopped\)$/)
 
     // Clear active project notes so project-review enters zero-state
     const projectPaths = [
@@ -197,7 +197,7 @@ test.describe('Structured review cadences execution (flow-1t1.6)', () => {
     await expect(advanceBtn).toHaveText('Advance stage')
     await advanceBtn.click()
 
-    await expect(panel.locator('h2')).toHaveText(/^Waiting-for follow-ups: \d{2}:\d{2} \(stopped\)$/)
+    await expect(panel.locator('h2')).toHaveText(/^Waiting-for follow-ups \d{2}:\d{2} \(stopped\)$/)
   })
 
   test('prevents active session clobbering with modal confirmation when switching review routines', async ({ obsidianPage: { page } }) => {
@@ -209,7 +209,7 @@ test.describe('Structured review cadences execution (flow-1t1.6)', () => {
 
     // Start Weekly GTD review so session is running
     await controls.getByRole('button', { name: 'Start' }).click()
-    await expect(panel.locator('h2')).toHaveText(/^Process inbox to zero: \d{2}:\d{2} \(running\)$/)
+    await expect(panel.locator('h2')).toHaveText(/^Process inbox to zero \d{2}:\d{2} \(running\)$/)
 
     // Switch to Daily kickoff sub-view
     await selectBasesSubView(page, 'Daily kickoff')
@@ -235,6 +235,6 @@ test.describe('Structured review cadences execution (flow-1t1.6)', () => {
     await modal.getByRole('button', { name: 'Replace' }).click()
     await expect(modal).toBeHidden()
 
-    await expect(panel.locator('h2')).toHaveText(/^Hydration and morning movement: \d{2}:\d{2} \(running\)$/)
+    await expect(panel.locator('h2')).toHaveText(/^Hydration and morning movement \d{2}:\d{2} \(running\)$/)
   })
 })

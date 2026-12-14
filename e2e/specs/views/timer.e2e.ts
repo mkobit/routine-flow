@@ -66,7 +66,7 @@ test.describe('duration-less phase (finish-phase / "Done" control)', () => {
     // The header currently reflects the shared engine's default (untouched) graph, not this tab's
     // own Workout routine -- that only takes effect once Start switches the engine's active graph.
     await controls.getByRole('button', { name: 'Start' }).click()
-    await expect(panel.locator('h2')).toHaveText(/^Warm-up: \d{2}:\d{2} \(running\)$/)
+    await expect(panel.locator('h2')).toHaveText(/^Warm-up \d{2}:\d{2} \(running\)$/)
 
     // advance-phase always lands at 'stopped' -- skip the warmup timer (avoid a real wall-clock
     // wait) and start the duration-less "Set" phase it reveals.
@@ -84,7 +84,7 @@ test.describe('duration-less phase (finish-phase / "Done" control)', () => {
     await doneBtn.click()
 
     // "Set"'s completionPolicy is null, so finish-phase auto-advances to "Rest".
-    await expect(panel.locator('h2')).toHaveText(/^Rest: \d{2}:\d{2} \(stopped\)$/)
+    await expect(panel.locator('h2')).toHaveText(/^Rest \d{2}:\d{2} \(stopped\)$/)
   })
 })
 
@@ -109,19 +109,19 @@ test.describe('manualClear phase (advance-phase / "Clear" control)', () => {
     await expect(view).toHaveAttribute('data-view-graph-id', 'manual-clear')
 
     await controls.getByRole('button', { name: 'Start' }).click()
-    await expect(panel.locator('h2')).toHaveText(/^Focus: \d{2}:\d{2} \(running\)$/)
+    await expect(panel.locator('h2')).toHaveText(/^Focus \d{2}:\d{2} \(running\)$/)
 
     // Force completion directly rather than waiting out the 5s real-world duration -- finish-phase
     // doesn't tick `remaining` down first, so it stays at whatever it was ("00:05") here.
     await evaluateObsidian(page, (app, args: { pluginId: typeof PLUGIN_ID }) =>
       app.plugins.plugins[args.pluginId]!.store.dispatch({ type: 'finish-phase' }), { pluginId: PLUGIN_ID })
-    await expect(panel.locator('h2')).toHaveText(/^Focus: \d{2}:\d{2} \(completed\)$/)
+    await expect(panel.locator('h2')).toHaveText(/^Focus \d{2}:\d{2} \(completed\)$/)
 
     const clearBtn = controls.getByRole('button', { name: 'Clear' })
     await expect(clearBtn).toBeVisible()
     await clearBtn.click()
 
-    await expect(panel.locator('h2')).toHaveText(/^Break: \d{2}:\d{2} \(stopped\)$/)
+    await expect(panel.locator('h2')).toHaveText(/^Break \d{2}:\d{2} \(stopped\)$/)
   })
 })
 

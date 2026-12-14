@@ -70,10 +70,10 @@ test.describe('Focus sandwich workflow', () => {
     await clearBtn.click()
 
     // 2. Deep focus phase (timed, countdown dial)
-    await expect(panel.locator('h2')).toHaveText(/^Deep focus: \d{2}:\d{2} \(stopped\)$/)
+    await expect(panel.locator('h2')).toHaveText(/^Deep focus \d{2}:\d{2} \(stopped\)$/)
     await controls.getByRole('button', { name: 'Start' }).click()
 
-    await expect(panel.locator('h2')).toHaveText(/^Deep focus: \d{2}:\d{2} \(running\)$/)
+    await expect(panel.locator('h2')).toHaveText(/^Deep focus \d{2}:\d{2} \(running\)$/)
     const dial = panel.locator('.routine-countdown-dial')
     await expect(dial).toBeVisible()
     await expect(dial.locator('.routine-progress-ring')).toBeVisible()
