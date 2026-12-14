@@ -24,7 +24,8 @@
     "vault:install": "bun scripts/vault/install.ts",
     "vault:reload": "bun scripts/vault/reload.ts",
     "vault:screenshot": "bun scripts/vault/screenshot.ts",
-    "vault:sync": "bun scripts/vault/sync.ts"
+    "vault:sync": "bun scripts/vault/sync.ts",
+    "walkthrough": "bun scripts/walkthrough.ts"
   },
   "keywords": [],
   "license": "MIT",

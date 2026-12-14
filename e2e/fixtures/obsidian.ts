@@ -47,7 +47,7 @@ export type ObsidianPage = {
   readonly vaultPath: string
 }
 
-type ObsidianResources = ObsidianPage & {
+export type ObsidianResources = ObsidianPage & {
   readonly proc: ChildProcess
   readonly browser: Browser
   readonly configDir: string
@@ -115,6 +115,7 @@ async function acquireObsidian(
   connectPort: number = listenPort,
   onProcSpawned?: (proc: ChildProcess) => void,
   theme?: ViewMode,
+  pluginDir: string = ROOT_DIR,
 ): Promise<ObsidianResources> {
   const cacheDir = process.env.OBSIDIAN_CACHE_DIR || path.join(ROOT_DIR, '.obsidian-cache')
   const launcher = new ObsidianLauncher({ cacheDir })
@@ -133,7 +134,7 @@ async function acquireObsidian(
     installerVersion: obsidianVersion.installerVersion,
     vault: copiedVault,
     copy: false,
-    plugins: [ROOT_DIR],
+    plugins: [pluginDir],
     // Avoids the "GPU process isn't usable" FATAL abort under sustained CDP+canvas
     // activity in WSL2/Xvfb (flow-1la): bare --disable-gpu alone still spawns a GPU
     // process for OOP rasterization via SwiftShader, which can hit Chromium's
@@ -242,7 +243,7 @@ export const test = base.extend<ObsidianFixtures>({
   },
 })
 
-export { acquireObsidian, findFreePort }
+export { acquireObsidian, releaseObsidian, findFreePort }
 
 export type { MobileDevice, EnableMobileEmulationOptions } from '../helpers/mobile'
 export {
