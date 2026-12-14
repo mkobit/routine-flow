@@ -237,7 +237,13 @@ export function renderQueuePanel(queueEl: HTMLElement, options: QueuePanelOption
   const itemEls = options.queueItems.map((item) => {
     const li = ul.createEl('li')
     const itemRow = li.createDiv({ cls: 'routine-queue-item-row' })
-    const taskBtn = itemRow.createEl('button', { cls: 'routine-task-name', text: item.displayName })
+    const isCompleted = completedPaths.includes(item.sourcePath)
+    const isInitiallyActive = !isCompleted && options.activeFilePath === item.sourcePath
+    const taskBtn = itemRow.createEl('button', {
+      cls: 'routine-task-name',
+      text: item.displayName,
+      attr: { 'aria-pressed': String(isInitiallyActive) },
+    })
 
     const badges = projectQueueItemBadges(item, options.phase.badges ?? [])
     if (badges.length > 0) {
@@ -277,10 +283,10 @@ export function renderQueuePanel(queueEl: HTMLElement, options: QueuePanelOption
 
     options.renderItemProperties?.(item, li)
 
-    if (completedPaths.includes(item.sourcePath)) {
+    if (isCompleted) {
       li.addClass('is-completed-task')
     }
-    else if (options.activeFilePath === item.sourcePath) {
+    else if (isInitiallyActive) {
       li.addClass('is-active-task')
       if (isSelectorPhase) {
         li.addClass('is-roulette-winner')
@@ -294,7 +300,7 @@ export function renderQueuePanel(queueEl: HTMLElement, options: QueuePanelOption
         if (isSpinning) {
           return
         }
-        triggerWinnerSelection(item, li)
+        triggerWinnerSelection(item, li, taskBtn)
         return
       }
       if (currentActivePath === item.sourcePath) {
@@ -303,6 +309,7 @@ export function renderQueuePanel(queueEl: HTMLElement, options: QueuePanelOption
       for (const entry of itemEls) {
         if (entry.item.sourcePath === currentActivePath) {
           entry.li.removeClass('is-active-task')
+          entry.taskBtn.setAttribute('aria-pressed', 'false')
           const actionsList = entry.li.getElementsByClassName('routine-queue-actions')
           for (const act of Array.from(actionsList)) {
             act.remove()
@@ -311,19 +318,22 @@ export function renderQueuePanel(queueEl: HTMLElement, options: QueuePanelOption
       }
       currentActivePath = item.sourcePath
       li.addClass('is-active-task')
+      taskBtn.setAttribute('aria-pressed', 'true')
       renderItemActions(li, item)
       options.onSelectTask(item.sourcePath)
     })
 
-    return { item, li }
+    return { item, li, taskBtn }
   })
 
-  const triggerWinnerSelection = (selectedItem: TaskQueueItem, selectedLi: HTMLElement): void => {
-    for (const { li } of itemEls) {
+  const triggerWinnerSelection = (selectedItem: TaskQueueItem, selectedLi: HTMLElement, selectedTaskBtn: HTMLElement): void => {
+    for (const { li, taskBtn } of itemEls) {
       li.removeClass('is-roulette-highlight')
       li.removeClass('is-roulette-winner')
+      taskBtn.setAttribute('aria-pressed', 'false')
     }
     selectedLi.addClass('is-roulette-winner')
+    selectedTaskBtn.setAttribute('aria-pressed', 'true')
     liveRegion.setText(`Selected task: ${selectedItem.displayName}`)
     options.onSelectTask(selectedItem.sourcePath)
   }
@@ -344,8 +354,8 @@ export function renderQueuePanel(queueEl: HTMLElement, options: QueuePanelOption
         return
       }
 
-      const finishSelection = (winnerLi: HTMLElement): void => {
-        triggerWinnerSelection(winner, winnerLi)
+      const finishSelection = (winnerLi: HTMLElement, winnerTaskBtn: HTMLElement): void => {
+        triggerWinnerSelection(winner, winnerLi, winnerTaskBtn)
         options.onSpinEnd?.(winner)
         isSpinning = false
         spinBtn?.removeAttribute('disabled')
@@ -355,16 +365,17 @@ export function renderQueuePanel(queueEl: HTMLElement, options: QueuePanelOption
       if (prefersReduced) {
         const winnerEntry = itemEls[winnerIndex]
         if (winnerEntry) {
-          finishSelection(winnerEntry.li)
+          finishSelection(winnerEntry.li, winnerEntry.taskBtn)
         }
         return
       }
 
       isSpinning = true
       spinBtn?.setAttribute('disabled', 'true')
-      for (const { li } of itemEls) {
+      for (const { li, taskBtn } of itemEls) {
         li.removeClass('is-roulette-winner')
         li.removeClass('is-roulette-highlight')
+        taskBtn.setAttribute('aria-pressed', 'false')
       }
 
       const numCandidates = options.queueItems.length
@@ -385,7 +396,7 @@ export function renderQueuePanel(queueEl: HTMLElement, options: QueuePanelOption
         if (!step) {
           const winnerEntry = itemEls[winnerIndex]
           if (winnerEntry) {
-            finishSelection(winnerEntry.li)
+            finishSelection(winnerEntry.li, winnerEntry.taskBtn)
           }
           return
         }
@@ -411,7 +422,7 @@ export function renderQueuePanel(queueEl: HTMLElement, options: QueuePanelOption
           safeSetTimeout(() => {
             const winnerEntry = itemEls[winnerIndex]
             if (winnerEntry) {
-              finishSelection(winnerEntry.li)
+              finishSelection(winnerEntry.li, winnerEntry.taskBtn)
             }
           }, step.intervalMs, options.setTimeout)
         }

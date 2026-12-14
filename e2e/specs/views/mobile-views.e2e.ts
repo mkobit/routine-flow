@@ -72,7 +72,7 @@ test.describe('mobile bases timer views on phone and tablet', () => {
     await expect(view).toHaveAttribute('data-view-graph-id', 'default')
 
     const panel = page.locator('.workspace-leaf-content[data-type="bases"] .routine-timer-panel')
-    await expect(panel.locator('h2')).toHaveText(/^Focus: \d{2}:\d{2} \(stopped\)$/)
+    await expect(panel.locator('h2')).toHaveText(/^Focus \d{2}:\d{2} \(stopped\)$/)
     await expect(panel.locator('.routine-next-phase')).toHaveText('Next: Short break')
 
     const queue = page.locator('.workspace-leaf-content[data-type="bases"] .routine-queue')
@@ -117,17 +117,17 @@ test.describe('mobile phase transitions', () => {
 
     await controls.getByRole('button', { name: 'Start' }).click()
     await closeMobileSidebars(page)
-    await expect(panel.locator('h2')).toHaveText(/^Focus: \d{2}:\d{2} \(running\)$/)
+    await expect(panel.locator('h2')).toHaveText(/^Focus \d{2}:\d{2} \(running\)$/)
 
     await controls.getByRole('button', { name: 'Pause' }).click()
-    await expect(panel.locator('h2')).toHaveText(/^Focus: \d{2}:\d{2} \(paused\)$/)
+    await expect(panel.locator('h2')).toHaveText(/^Focus \d{2}:\d{2} \(paused\)$/)
 
     await dispatchAction(page, { type: 'advance-phase' })
-    await expect(panel.locator('h2')).toHaveText(/^Short break: \d{2}:\d{2} \(stopped\)$/)
+    await expect(panel.locator('h2')).toHaveText(/^Short break \d{2}:\d{2} \(stopped\)$/)
 
     await controls.getByRole('button', { name: 'Start' }).click()
     await closeMobileSidebars(page)
-    await expect(panel.locator('h2')).toHaveText(/^Short break: \d{2}:\d{2} \(running\)$/)
+    await expect(panel.locator('h2')).toHaveText(/^Short break \d{2}:\d{2} \(running\)$/)
   })
 
   test('completes duration-less phase using done control on mobile', async ({ mobileObsidianPage: { page } }) => {
@@ -207,7 +207,7 @@ test.describe('mobile routine replace confirmation modal', () => {
 
     await page.locator('.workspace-leaf-content[data-type="bases"] .routine-controls').getByRole('button', { name: 'Start' }).click()
     await closeMobileSidebars(page)
-    await expect(page.locator('.workspace-leaf-content[data-type="bases"] .routine-timer-panel h2')).toHaveText(/^Focus: \d{2}:\d{2} \(running\)$/)
+    await expect(page.locator('.workspace-leaf-content[data-type="bases"] .routine-timer-panel h2')).toHaveText(/^Focus \d{2}:\d{2} \(running\)$/)
 
     await selectBasesSubView(page, 'Workout')
     await expect(view).toHaveAttribute('data-view-graph-id', 'workout')

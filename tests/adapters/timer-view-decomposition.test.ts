@@ -3046,4 +3046,192 @@ describe('Timer view decomposition', () => {
       expect(store.getState().session?.history).toEqual([])
     })
   })
+
+  describe('UX and accessibility polish (flow-dut)', () => {
+    test('RoutineTimerView omits trailing colon on phase label for both timed and duration-less phases', async () => {
+      const { EngineStore: StoreClass } = await import('../../src/timer/store')
+      const { PhaseGraphSchema: GraphSchema } = await import('../../src/domain/phase/phase-graph')
+      const { PhaseSchema: PhaseSchemaClass } = await import('../../src/domain/phase/phase')
+      const { DEFAULT_PHASE_GRAPH } = await import('../../src/timer/phase-graph-query')
+      const { RoutineTimerView: TimerViewClass } = await import('../../src/views/timer-view')
+
+      const pTimed = PhaseSchemaClass.parse({
+        id: PhaseIdSchemaParse('timed'),
+        label: 'Focus',
+        kind: FOCUS_PHASE_KIND_VAL,
+        duration: Temporal.Duration.from({ minutes: 5 }),
+        taskSourceId: null,
+        logTarget: { kind: 'activeItem' as const },
+        completionPolicy: null,
+        notification: null,
+        onEnter: null,
+        onComplete: null,
+        onSkip: null,
+        onExit: null,
+      })
+      const pUntimed = PhaseSchemaClass.parse({
+        id: PhaseIdSchemaParse('untimed'),
+        label: 'Reflection',
+        kind: FOCUS_PHASE_KIND_VAL,
+        duration: null,
+        taskSourceId: null,
+        logTarget: { kind: 'activeItem' as const },
+        completionPolicy: null,
+        notification: null,
+        onEnter: null,
+        onComplete: null,
+        onSkip: null,
+        onExit: null,
+      })
+      const graph = GraphSchema.parse({
+        id: DEFAULT_PHASE_GRAPH.id,
+        name: 'Label check',
+        phases: [pTimed, pUntimed],
+        transitions: [{ from: pTimed.id, to: pUntimed.id, condition: { kind: 'always' } }],
+      })
+
+      const store = new StoreClass(graph)
+      const containerEl = new MockElement()
+      const pluginStub = {
+        app: new MockApp(),
+        settings: {
+          clockSpeedMultiplier: 1,
+          progressMeterStyle: 'radial' as const,
+        },
+        store,
+        taskSourceRegistry: {
+          register: () => {},
+          resolve: () => undefined,
+        },
+        formulaPredicateRegistry: {
+          get: () => undefined,
+        },
+        activateView: async () => {},
+      }
+
+      const timerView = new TimerViewClass(
+        // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- test stub
+        {} as unknown as QueryController,
+        asElement(containerEl),
+        // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- test stub
+        pluginStub as unknown as RoutineFlowPlugin,
+      )
+      timerView.onload()
+
+      const timedLabel = findDescendant(containerEl, 'routine-countdown-label')
+      expect(timedLabel).toBeDefined()
+      expect(timedLabel?.getText().trim()).toBe('Focus')
+      expect(timedLabel?.getText()).not.toContain(':')
+
+      await store.dispatch({ type: 'start' })
+      await store.dispatch({ type: 'advance-phase' })
+
+      const untimedLabel = findDescendant(containerEl, 'routine-countdown-label')
+      expect(untimedLabel).toBeDefined()
+      expect(untimedLabel?.getText().trim()).toBe('Reflection')
+      expect(untimedLabel?.getText()).not.toContain(':')
+    })
+
+    test('RoutineSidePanelView gives the speed select an accessible name', async () => {
+      const { EngineStore: StoreClass } = await import('../../src/timer/store')
+      const { DEFAULT_PHASE_GRAPH } = await import('../../src/timer/phase-graph-query')
+      const { RoutineSidePanelView: SidePanelClass } = await import('../../src/views/side-panel-view')
+
+      const store = new StoreClass(DEFAULT_PHASE_GRAPH)
+      await store.dispatch({ type: 'start' })
+
+      const contentEl = new MockElement()
+      const pluginStub = {
+        app: new MockApp(),
+        settings: { clockSpeedMultiplier: 1 },
+        store,
+        taskSourceRegistry: {
+          resolve: () => undefined,
+        },
+        formulaPredicateRegistry: {
+          get: () => undefined,
+        },
+        ticker: { restart: () => {} },
+        saveSettings: async () => {},
+      }
+
+      const leafStub = { view: null }
+      const panel = new SidePanelClass(
+        // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- test stub
+        leafStub as unknown as WorkspaceLeaf,
+        // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- test stub
+        pluginStub as unknown as RoutineFlowPlugin,
+      )
+      Reflect.set(panel, 'contentEl', contentEl)
+      await panel.onOpen()
+
+      const speedSelect = findDescendant(contentEl, 'routine-speed-select')
+      expect(speedSelect).toBeDefined()
+      expect(speedSelect?.tagName).toBe('SELECT')
+      const ariaLabel = speedSelect?.getAttribute('aria-label')
+      expect(ariaLabel).toBeTruthy()
+      expect(ariaLabel).toBe('Clock speed')
+    })
+
+    test('renderQueuePanel exposes selected task state via aria-pressed on .routine-task-name buttons', async () => {
+      const { renderQueuePanel: renderQueuePanelFn } = await import('../../src/views/timer/queue-panel')
+      const { TaskQueueItemIdSchema: IdSchema } = await import('../../src/domain/queue/task-source')
+      const { SELECTOR_PHASE_KIND: SELECTOR_KIND } = await import('../../src/domain/phase/phase')
+
+      const queueEl = new MockElement()
+      // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- mock App
+      const app = new MockApp() as unknown as AppType
+      const item1: TaskQueueItem = {
+        id: IdSchema.parse('t1'),
+        sourcePath: 'tasks/t1.md',
+        displayName: 'Task 1',
+        cycleStatus: 'pending',
+        timeSpent: Temporal.Duration.from({ minutes: 0 }),
+        lastCycledAt: null,
+      }
+      const item2: TaskQueueItem = {
+        id: IdSchema.parse('t2'),
+        sourcePath: 'tasks/t2.md',
+        displayName: 'Task 2',
+        cycleStatus: 'pending',
+        timeSpent: Temporal.Duration.from({ minutes: 0 }),
+        lastCycledAt: null,
+      }
+
+      renderQueuePanelFn(asElement(queueEl), {
+        phase: createDummyPhase(),
+        activeFilePath: 'tasks/t1.md',
+        queueItems: [item1, item2],
+        app,
+        onSelectTask: () => {},
+      })
+
+      const buttons = findAllDescendants(queueEl, 'routine-task-name')
+      expect(buttons).toHaveLength(2)
+      expect(buttons[0]?.getAttribute('aria-pressed')).toBe('true')
+      expect(buttons[1]?.getAttribute('aria-pressed')).toBe('false')
+
+      buttons[1]?.click()
+      expect(buttons[0]?.getAttribute('aria-pressed')).toBe('false')
+      expect(buttons[1]?.getAttribute('aria-pressed')).toBe('true')
+
+      // Selector phase: winner selection updates aria-pressed as well
+      const selectorQueueEl = new MockElement()
+      renderQueuePanelFn(asElement(selectorQueueEl), {
+        phase: { ...createDummyPhase(), kind: SELECTOR_KIND, label: 'Wheel' },
+        activeFilePath: null,
+        queueItems: [item1, item2],
+        app,
+        onSelectTask: () => {},
+      })
+
+      const selectorButtons = findAllDescendants(selectorQueueEl, 'routine-task-name')
+      expect(selectorButtons[0]?.getAttribute('aria-pressed')).toBe('false')
+      expect(selectorButtons[1]?.getAttribute('aria-pressed')).toBe('false')
+
+      selectorButtons[1]?.click()
+      expect(selectorButtons[0]?.getAttribute('aria-pressed')).toBe('false')
+      expect(selectorButtons[1]?.getAttribute('aria-pressed')).toBe('true')
+    })
+  })
 })

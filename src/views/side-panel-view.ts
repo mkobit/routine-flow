@@ -235,7 +235,10 @@ export class RoutineSidePanelView extends ItemView {
     const resetBtn = controls.createEl('button', { text: 'Reset' })
     resetBtn.addEventListener('click', () => void this.handleReset(graph.name))
 
-    const speedEl = controls.createEl('select', { cls: 'routine-speed-select' })
+    const speedEl = controls.createEl('select', {
+      cls: 'routine-speed-select',
+      attr: { 'aria-label': 'Clock speed' },
+    })
     const speedOptions = [
       { value: '1', label: '1x' },
       { value: '2', label: '2x' },

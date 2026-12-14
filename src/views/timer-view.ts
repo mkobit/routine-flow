@@ -329,13 +329,12 @@ export class RoutineTimerView extends BasesView {
 
     // Stopwatch header: a single <h2> (what e2e queries) whose child spans read as a watch face --
     // the phase label above the dial, the mm:ss digits inside/over the progress ring, the status
-    // below. The concatenated text stays byte-identical to formatPhaseHeader() output ("Focus: 25:00
-    // (running)" / "Set (stopped)"), so every existing header assertion still holds -- see format.ts.
+    // below. No trailing colon is rendered on the label since nothing follows it on that line.
     const countdownTime = formatCountdown(state.remaining, phase.timeFormat ?? 'mm:ss')
     const header = timerPanel.createEl('h2', { cls: 'routine-countdown' })
     header.createSpan({
       cls: 'routine-countdown-label',
-      text: countdownTime === null ? phase.label : `${phase.label}: `,
+      text: countdownTime === null ? phase.label : `${phase.label} `,
     })
     if (countdownTime !== null) {
       this.dialEl = header.createSpan({ cls: 'routine-countdown-dial' })
