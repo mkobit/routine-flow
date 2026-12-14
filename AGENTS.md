@@ -1,83 +1,28 @@
 # Routine Flow
 
-This repository contains a customizable routine timer plugin integrated with Obsidian Bases.
-It is built with strict TypeScript enforcement.
+Obsidian Bases routine timer plugin in strict TypeScript.
 
-## Code style and rules
+## Architecture and lint
 
-The project enforces strict Functional Programming principles via `eslint`.
-- **No mutations**: Use pure reducer functions for state transformations.
-- **Dependency separation**: State reducer, state store, and execution tickers live in isolated modules.
-- **Dependency Injection**: Inject dispatch handlers and settings instead of binding to global managers.
-- **Date/Time**: Use the `Temporal` API for logic instead of the native `Date`.
-- **Lint quirk**: `eslint-plugin-obsidianmd`'s sentence-case rule can flag or miss `(e.g. someCamelCase)` parentheticals inconsistently depending on surrounding text — before attributing a new warning to your edit, check it wasn't already present on `main`.
-- **Lint FP carve-outs**: `eslint.config.mts` relaxes `functional/no-try-statements`, `functional/no-expression-statements`, and `functional/prefer-immutable-types` across `src/**` so domain code can wrap throwing stdlib/parser APIs (e.g. `JSON.parse`) in try/catch blocks and use expression statements, while maintaining immutability via `functional/immutable-data` and pure state reducers.
+- Use pure reducer functions for state transformations; inject dispatch handlers and settings instead of binding to global managers.
+- `getViewOptions()` defaults only pre-fill Obsidian's settings UI: `config.get(key)` and `config.getAsPropertyId(key)` return `undefined` until explicitly set in `.base`, so plugin code must supply its own fallback.
+- `eslint.config.mts` relaxes `functional/no-try-statements`, `functional/no-expression-statements`, `functional/prefer-immutable-types`, and `functional/type-declaration-immutability` in `src/**` (plus further `functional/*` relaxations in adapters, views, timer, settings, and `main.ts`) while keeping `functional/immutable-data`.
+- `eslint-plugin-obsidianmd`'s `sentence-case` rule flags or misses `(e.g. someCamelCase)` parentheticals inconsistently — check `main` before attributing an error to your edit.
 
-## Design and planning workflow
+## Tools and commands
 
-Use the **Elephant Goldfish Model (EGM)** (`egm-*` subagents) for design reviews and architectural brainstorming, and use **Beads (`bd`)** as the canonical tracking system for plans, blockers, labels, and decisions.
+- Run devDependencies with `bun x <name>`.
+- Run `bd` directly from `PATH` (managed by `mise`); never run `bun x bd` or install `bd` via `bun`.
+- Query `modern-web-guidance` offline with `bun x modern-web-guidance search <query>` and `bun x modern-web-guidance retrieve <id>` (local devDependency; do not use `npx -y ...@latest` as written in `.agents/skills/modern-web-guidance/SKILL.md`).
+- See `package.json` for scripts. Use `:headless` variants (`test:e2e:headless`, `vault:dev:headless`) for agent verification so Xvfb captures windows off the real display. `vault:dev:headless` blocks until Obsidian exits, so background it and stop with `SIGTERM`.
+- `vault:eval`, `vault:screenshot`, and `vault:reload` target one globally active Obsidian instance via `obsidian-cli`; running multiple `vault:dev` instances (including from sibling repos) makes the target undefined.
 
-## Commands
+## Specialized workflows
 
-Run devDependency binaries via `bun x <name>`.
-`bd` (beads) is managed via `mise` and is installed on system `PATH` — run `bd` directly (e.g. `bd ready`), never run `bun x bd` or install `bd` via `bun`.
-Query modern web guidance offline with `bun x modern-web-guidance search <query>` and `bun x modern-web-guidance retrieve <id>`.
-
-| Command | Description |
-| :--- | :--- |
-| `bun run build` | Compiles the plugin using esbuild. |
-| `bun test` | Executes unit tests via bun test. |
-| `bun run test:e2e` | Runs E2E tests using Playwright. |
-| `bun run test:e2e:headless` | Same, under Xvfb -- use for agent-driven verification so no window appears on the real desktop. See `e2e/AGENTS.md` for a WSL crash-dump monitoring caveat before running this. |
-| `bun run typecheck` | Type-checks with `tsc --noEmit`. |
-| `bun run lint` | Lints with `eslint .`. |
-| `bun run docs:dev` | Runs the docs site (`docs/`, a separate Docusaurus project with its own `package.json`/lockfile) locally at http://localhost:3000. Run `bun install` inside `docs/` first. |
-| `bun run docs:build` | Builds the docs site to `docs/build/`; also runs as a PR check on changes under `docs/**`. See `docs/AGENTS.md` for sidebar/nav conventions and the docs-specific eslint/bunfig carve-outs. |
-| `bun run vault:dev` | Launches sandboxed Obsidian against the testing vault (real display) at 2560x1440; detaches immediately, hands the shell back. Add `-- --theme light` to override the default dark color scheme. |
-| `bun run vault:dev:headless` | Same, under Xvfb -- use for agent-driven verification so no window appears on the real desktop. Blocks until Obsidian exits (required so Xvfb doesn't tear down mid-run) -- run it with a backgrounding tool and send SIGTERM to end it. |
-| `bun run vault:eval '<js>'` | Evaluates a JS expression in the running `vault:dev` instance via Obsidian's official CLI (no CDP) -- e.g. drive/inspect app state without clicking. |
-| `bun run vault:screenshot [path]` | Screenshots the running `vault:dev` window via the same CLI (default `.test-output/vault-screenshot.png`) -- the way to actually see rendered UI when driving Obsidian headlessly or agent-side. |
-| `bun run vault:reload` | Copies freshly built `main.js`/`manifest.json`/`styles.css` into the *running* vault's plugin dir and reloads it via CLI, no relaunch needed. Pair with `bun run dev` (esbuild watch). |
-| `bun x modern-web-guidance search <query>` | Searches modern web guidance topics offline. |
-| `bun x modern-web-guidance retrieve <id>` | Retrieves modern web guidance content for specified topic IDs. |
-
-`vault:eval`/`vault:screenshot`/`vault:reload` all shell out to `obsidian-cli`, which targets a single globally-active Obsidian instance -- with more than one `vault:dev` running at once (from this repo or a sibling sharing the same obsidian-launcher harness, e.g. bases-chartkit), which instance responds is undefined.
-
-## Design work with Stitch
-
-Stitch is the MCP design tool (`mcp__stitch__*`) for generating UI mockups and design systems.
-Use it for UI-facing design work: mocking a new screen or restyling an existing surface before writing any CSS.
-Skip it for logic, state, or non-visual changes.
-
-The shared visual language lives in `design/DESIGN.md` — semantic state colors, typography, spacing, iconography, all as Obsidian CSS custom-property references, never resolved hex/px.
-Per-surface briefs live in `design/ui-surface-inventory/design.md` and `surface-model.md`, numbered #1–#12.
-Build every Stitch prompt from the surface's brief plus DESIGN.md's vocabulary, so screens stay consistent instead of 12 one-off designs.
-
-### Per-surface workflow
-
-Precedent: the flow-gu1.19 mockup beads (`flow-gu1.19.8`–`.13`).
-Read their close reasons via `bd show <id>` before starting a new surface.
-
-1. Reuse the existing Stitch project (id `11876825961275539533`, bootstrapped in flow-gu1.19.7) — don't create a new one.
-   Inspect it with `list_projects` / `list_screens` / `get_screen`.
-2. Two design systems already exist on it, one per `colorMode`: "Routine Flow — Light" and "Routine Flow — Dark".
-   Both were seeded from DESIGN.md via `create_design_system`'s `designMd` field, then applied with `update_design_system`.
-   `create_design_system_from_design_md` / `upload_design_md` need an existing screen instance (`selectedScreenInstance`), so on a screen-less project only the structured `create_design_system` path works.
-3. Generate the screen with `generate_screen_from_text`, in both light and dark.
-   Pull resolved CSS var values from a running instance (`bun run vault:dev` / `vault:dev:headless`) at generation time — DESIGN.md names variables, not values.
-   Iterate with `edit_screens` / `generate_variants`; `apply_design_system` re-applies a system to existing screens.
-4. Review each mockup against real Obsidian chrome and resolved values, then get Mike's visual sign-off before any implementation.
-5. Implement the CSS pass in a separate bead (e.g. flow-gu1.19.18 followed flow-gu1.19.10).
-
-### Caveats (observed, carry forward)
-
-- Stitch invents chrome the real single-panel model doesn't have — an internal tab bar (Focus/Queue/Stats/Settings), a bottom transport bar, an "Add task to queue" button (the queue is a live Bases query, `src/adapters/obsidian/bases/query-task-source.ts`, not manually editable).
-  Disregard these uniformly; they're generation artifacts, not design direction.
-- Stitch can't see Obsidian's actual CSS values or native button styling.
-  Describe them explicitly in the prompt (e.g. spell out the destructive-button look, per flow-gu1.19.11) instead of referencing "Obsidian's own styling".
-- No raster imagery, ever (DESIGN.md) — redesign any raster-style graphic a mockup invents (a rendered ring, an illustration) as inline SVG or CSS during implementation.
-- Design-system color/font seeds (e.g. `#7C3AED`, INTER) are Stitch approximations, labeled as such in the `designMd` — not claims about real Obsidian values.
-- The first call in a session may fail with an "incompatible auth server" error that clears on retry — treat as transient unless it recurs.
+- **Design reviews**: Use `egm-*` subagents for architectural brainstorming and design reviews.
+- **UI design / Stitch**: For UI mockups or restyling (skip for logic, state, or non-visual changes), read `design/AGENTS.md`, `design/DESIGN.md`, and `design/ui-surface-inventory/`.
+- **Docs site**: Read `docs/AGENTS.md` before editing `docs/` (standalone bun project).
+- **E2E tests**: Read `e2e/AGENTS.md` before editing or running Playwright tests (includes WSL crash-dump check and build-first rule).
 
 <!-- BEGIN BEADS INTEGRATION v:1 profile:minimal hash:ccf33ec3 -->
 ## Beads Issue Tracker
