@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { PositiveDurationSchema } from '../duration'
+import { FixedPositiveDurationSchema } from '../duration'
 import { TaskSourceIdSchema } from '../queue/task-source'
 import { QueueItemActionSchema } from '../action/queue-item-action'
 import { HandlerSchema } from '../handler/handler'
@@ -192,7 +192,7 @@ export const PhaseNodeSchema = z.preprocess((val) => {
   name: z.string().min(1),
   label: z.string().min(1),
   kind: PhaseKindSchema.default(FOCUS_PHASE_KIND),
-  duration: PositiveDurationSchema.nullable(),
+  duration: FixedPositiveDurationSchema.nullable(),
   onCompletion: z.enum(['autoAdvance', 'waitForManual']).default('autoAdvance'),
   taskSourceId: TaskSourceIdSchema.nullable().default(null),
   queryFilter: PhaseQueryFilterSchema.optional(),

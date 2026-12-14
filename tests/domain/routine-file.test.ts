@@ -197,4 +197,80 @@ describe('parseRoutineFile', () => {
       value: 'inbox',
     })
   })
+
+  test.each(['P1Y', 'P1M', 'P1W', 'P1Y2M', 'P1WT30M'])(
+    'rejects calendar unit duration %s on a phase countdown at routine load',
+    (calendarDuration) => {
+      const graph = {
+        ...validPhaseGraph,
+        phases: [{ ...validPhaseGraph.phases[0], duration: calendarDuration }],
+      }
+
+      const result = parseRoutineFile(routineFile(graph))
+
+      expect(result.success).toBe(false)
+      if (!result.success) {
+        const issue = result.error.issues?.[0]
+        expect(issue?.path).toEqual(['phases', 0, 'duration'])
+        expect(issue?.message).toContain('duration')
+        expect(issue?.message).toContain('PT25M')
+      }
+    },
+  )
+
+  test.each(['PT45S', 'PT25M', 'PT1H30M', 'P1D'])(
+    'accepts fixed unit duration %s on a phase countdown at routine load',
+    (fixedDuration) => {
+      const graph = {
+        ...validPhaseGraph,
+        phases: [{ ...validPhaseGraph.phases[0], duration: fixedDuration }],
+      }
+
+      const result = parseRoutineFile(routineFile(graph))
+
+      expect(result.success).toBe(true)
+    },
+  )
+
+  test('accepts a manual phase with null duration at routine load', () => {
+    const graph = {
+      ...validPhaseGraph,
+      phases: [{ ...validPhaseGraph.phases[0], duration: null, onCompletion: 'waitForManual' }],
+    }
+
+    const result = parseRoutineFile(routineFile(graph))
+
+    expect(result.success).toBe(true)
+    if (result.success) {
+      expect(result.graph.phases[0]?.duration).toBeNull()
+    }
+  })
+
+  test.each(['P1Y', 'P1M', 'P1W'])(
+    'accepts calendar unit duration %s in deferDuration queue item actions at routine load',
+    (calendarDuration) => {
+      const graph = {
+        ...validPhaseGraph,
+        phases: [
+          {
+            ...validPhaseGraph.phases[0],
+            actions: [
+              { id: 'defer-cal', label: 'Defer', payload: { kind: 'deferDuration', after: calendarDuration } },
+            ],
+          },
+        ],
+      }
+
+      const result = parseRoutineFile(routineFile(graph))
+
+      expect(result.success).toBe(true)
+      if (result.success) {
+        const action = result.graph.phases[0]?.actions[0]
+        expect(action?.payload).toEqual({
+          kind: 'deferDuration',
+          after: Temporal.Duration.from(calendarDuration),
+        })
+      }
+    },
+  )
 })
