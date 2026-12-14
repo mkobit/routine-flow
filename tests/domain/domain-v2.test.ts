@@ -36,6 +36,20 @@ describe('PhaseSchema', () => {
     const result = PhaseSchema.safeParse({ ...minimalPhase, duration: Temporal.Duration.from({ seconds: 0 }) })
     expect(result.success).toBe(false)
   })
+
+  test.each(['P1Y', 'P1M', 'P1W'])('rejects calendar unit duration %s on a phase', (iso) => {
+    const result = PhaseSchema.safeParse({ ...minimalPhase, duration: Temporal.Duration.from(iso) })
+    expect(result.success).toBe(false)
+    if (!result.success) {
+      expect(result.error.issues[0]?.path).toEqual(['duration'])
+      expect(result.error.issues[0]?.message).toContain('duration')
+    }
+  })
+
+  test('accepts a fixed day duration on a phase', () => {
+    const result = PhaseSchema.safeParse({ ...minimalPhase, duration: Temporal.Duration.from({ days: 1 }) })
+    expect(result.success).toBe(true)
+  })
 })
 
 describe('PhaseLogTargetSchema', () => {
