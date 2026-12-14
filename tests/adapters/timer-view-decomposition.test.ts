@@ -55,8 +55,25 @@ class MockElement {
   }
 
   parentElement: MockElement | null = null
+  ownerDocument: { activeElement: MockElement | null, body: MockElement } | null = null
+
+  contains(node: unknown): boolean {
+    if (node === this) {
+      return true
+    }
+    return this.children.some(child => child.contains(node))
+  }
+
+  focus(): void {
+    if (this.ownerDocument !== null) {
+      this.ownerDocument.activeElement = this
+    }
+  }
 
   remove(): void {
+    if (this.ownerDocument !== null && this.ownerDocument.activeElement !== null && this.contains(this.ownerDocument.activeElement)) {
+      this.ownerDocument.activeElement = this.ownerDocument.body
+    }
     if (this.parentElement) {
       this.parentElement.children = this.parentElement.children.filter(c => c !== this)
       this.parentElement.childElementCount = this.parentElement.children.length
@@ -64,6 +81,9 @@ class MockElement {
   }
 
   empty(): void {
+    if (this.ownerDocument !== null && this.ownerDocument.activeElement !== null && this.contains(this.ownerDocument.activeElement)) {
+      this.ownerDocument.activeElement = this.ownerDocument.body
+    }
     for (const c of this.children) {
       c.parentElement = null
     }
@@ -114,6 +134,7 @@ class MockElement {
       }
     }
     child.parentElement = this
+    child.ownerDocument = this.ownerDocument
     this.children.push(child)
     this.childElementCount = this.children.length
     return child
@@ -134,6 +155,7 @@ class MockElement {
       }
     }
     child.parentElement = this
+    child.ownerDocument = this.ownerDocument
     this.children.push(child)
     this.childElementCount = this.children.length
     return child
@@ -154,6 +176,7 @@ class MockElement {
       }
     }
     child.parentElement = this
+    child.ownerDocument = this.ownerDocument
     this.children.push(child)
     this.childElementCount = this.children.length
     return child
@@ -166,6 +189,7 @@ class MockElement {
       child.addClass(o.cls)
     }
     child.parentElement = this
+    child.ownerDocument = this.ownerDocument
     this.children.push(child)
     this.childElementCount = this.children.length
     return child
@@ -3232,6 +3256,182 @@ describe('Timer view decomposition', () => {
       selectorButtons[1]?.click()
       expect(selectorButtons[0]?.getAttribute('aria-pressed')).toBe('false')
       expect(selectorButtons[1]?.getAttribute('aria-pressed')).toBe('true')
+    })
+
+    test('RoutineTimerView retains focus on transport controls across pause and resume and preserves external focus', async () => {
+      const { EngineStore: StoreClass } = await import('../../src/timer/store')
+      const { DEFAULT_PHASE_GRAPH } = await import('../../src/timer/phase-graph-query')
+      const { RoutineTimerView: TimerViewClass } = await import('../../src/views/timer-view')
+
+      const body = new MockElement()
+      const mockDoc: { activeElement: MockElement | null, body: MockElement } = {
+        activeElement: body,
+        body,
+      }
+      Reflect.set(body, 'tagName', 'BODY')
+      Reflect.set(body, 'ownerDocument', mockDoc)
+
+      const containerEl = body.createDiv()
+      const externalControl = body.createEl('button', { text: 'External' })
+
+      const store = new StoreClass(DEFAULT_PHASE_GRAPH)
+      await store.dispatch({ type: 'start' })
+
+      const pluginStub = {
+        app: new MockApp(),
+        settings: { clockSpeedMultiplier: 1, progressMeterStyle: 'ring' },
+        store,
+        taskSourceRegistry: {
+          register: () => {},
+          unregisterScope: () => {},
+          resolve: () => undefined,
+        },
+        formulaPredicateRegistry: {
+          get: () => undefined,
+        },
+        activateView: async () => {},
+        syncActiveViewStatusConfig: () => {},
+        getActiveViewStatusConfigOwner: () => null,
+        setActiveViewStatusConfigOwner: () => {},
+      }
+
+      const controller = { addAction: () => {} }
+      const timerView = new TimerViewClass(
+        // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- test stub
+        controller as unknown as QueryController,
+        asElement(containerEl),
+        // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- test stub
+        pluginStub as unknown as RoutineFlowPlugin,
+      )
+      timerView.onload()
+
+      const findButtonByText = (root: MockElement, text: string): MockElement | undefined => {
+        if (root.tagName === 'BUTTON' && root.getText() === text) {
+          return root
+        }
+        for (const child of root.children) {
+          const match = findButtonByText(child, text)
+          if (match !== undefined) {
+            return match
+          }
+        }
+        return undefined
+      }
+
+      const pauseBtn = findButtonByText(containerEl, 'Pause')
+      expect(pauseBtn).toBeDefined()
+      pauseBtn?.focus()
+      expect(mockDoc.activeElement).toBe(pauseBtn ?? null)
+
+      pauseBtn?.click()
+      await new Promise(resolve => setTimeout(resolve, 0))
+
+      const resumeBtn = findButtonByText(containerEl, 'Resume')
+      expect(resumeBtn).toBeDefined()
+      expect(mockDoc.activeElement).toBe(resumeBtn ?? null)
+
+      resumeBtn?.click()
+      await new Promise(resolve => setTimeout(resolve, 0))
+
+      const pauseBtnAfterResume = findButtonByText(containerEl, 'Pause')
+      expect(pauseBtnAfterResume).toBeDefined()
+      expect(mockDoc.activeElement).toBe(pauseBtnAfterResume ?? null)
+
+      // External focus stays outside the surface during state updates
+      externalControl.focus()
+      expect(mockDoc.activeElement).toBe(externalControl)
+
+      await store.dispatch({ type: 'pause' })
+      expect(mockDoc.activeElement).toBe(externalControl)
+
+      await store.dispatch({ type: 'resume' })
+      expect(mockDoc.activeElement).toBe(externalControl)
+    })
+
+    test('RoutineSidePanelView retains focus on transport controls across pause and resume and preserves external focus', async () => {
+      const { EngineStore: StoreClass } = await import('../../src/timer/store')
+      const { DEFAULT_PHASE_GRAPH } = await import('../../src/timer/phase-graph-query')
+      const { RoutineSidePanelView: SidePanelClass } = await import('../../src/views/side-panel-view')
+
+      const body = new MockElement()
+      const mockDoc: { activeElement: MockElement | null, body: MockElement } = {
+        activeElement: body,
+        body,
+      }
+      Reflect.set(body, 'tagName', 'BODY')
+      Reflect.set(body, 'ownerDocument', mockDoc)
+
+      const contentEl = body.createDiv()
+      const externalControl = body.createEl('button', { text: 'External' })
+
+      const store = new StoreClass(DEFAULT_PHASE_GRAPH)
+      await store.dispatch({ type: 'start' })
+
+      const pluginStub = {
+        app: new MockApp(),
+        settings: { clockSpeedMultiplier: 1 },
+        store,
+        taskSourceRegistry: {
+          resolve: () => undefined,
+        },
+        formulaPredicateRegistry: {
+          get: () => undefined,
+        },
+        ticker: { restart: () => {} },
+        saveSettings: async () => {},
+      }
+
+      const leafStub = { view: null }
+      const panel = new SidePanelClass(
+        // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- test stub
+        leafStub as unknown as WorkspaceLeaf,
+        // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- test stub
+        pluginStub as unknown as RoutineFlowPlugin,
+      )
+      Reflect.set(panel, 'contentEl', contentEl)
+      await panel.onOpen()
+
+      const findButtonByText = (root: MockElement, text: string): MockElement | undefined => {
+        if (root.tagName === 'BUTTON' && root.getText() === text) {
+          return root
+        }
+        for (const child of root.children) {
+          const match = findButtonByText(child, text)
+          if (match !== undefined) {
+            return match
+          }
+        }
+        return undefined
+      }
+
+      const pauseBtn = findButtonByText(contentEl, 'Pause')
+      expect(pauseBtn).toBeDefined()
+      pauseBtn?.focus()
+      expect(mockDoc.activeElement).toBe(pauseBtn ?? null)
+
+      pauseBtn?.click()
+      await new Promise(resolve => setTimeout(resolve, 0))
+
+      const resumeBtn = findButtonByText(contentEl, 'Resume')
+      expect(resumeBtn).toBeDefined()
+      expect(mockDoc.activeElement).toBe(resumeBtn ?? null)
+
+      resumeBtn?.click()
+      await new Promise(resolve => setTimeout(resolve, 0))
+
+      const pauseBtnAfterResume = findButtonByText(contentEl, 'Pause')
+      expect(pauseBtnAfterResume).toBeDefined()
+      expect(mockDoc.activeElement).toBe(pauseBtnAfterResume ?? null)
+
+      // External focus stays outside the surface during state updates
+      externalControl.focus()
+      expect(mockDoc.activeElement).toBe(externalControl)
+
+      await store.dispatch({ type: 'pause' })
+      expect(mockDoc.activeElement).toBe(externalControl)
+
+      await store.dispatch({ type: 'resume' })
+      expect(mockDoc.activeElement).toBe(externalControl)
     })
   })
 })
