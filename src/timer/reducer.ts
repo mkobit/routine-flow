@@ -70,18 +70,22 @@ export function engineReducer(
   const { predicateRegistry } = deps
   switch (action.type) {
     case 'start': {
-      const phase = requirePhaseById(graph, state.currentPhaseId)
+      if (state.status === 'completed') {
+        return state
+      }
+      const baseState = state.status === 'ended' ? initialEngineState(graph) : state
+      const phase = requirePhaseById(graph, baseState.currentPhaseId)
       return {
-        ...state,
+        ...baseState,
         status: 'running',
-        activeFilePath: action.filePath !== undefined ? action.filePath : state.activeFilePath,
-        session: state.session ?? openSession(state.phaseGraphId, action.now, phase),
+        activeFilePath: action.filePath !== undefined ? action.filePath : baseState.activeFilePath,
+        session: baseState.session ?? openSession(baseState.phaseGraphId, action.now, phase),
       }
     }
     case 'pause':
       return { ...state, status: 'paused' }
     case 'resume':
-      return { ...state, status: 'running' }
+      return state.status === 'paused' ? { ...state, status: 'running' } : state
     case 'stop':
       return initialEngineState(graph)
     case 'tick': {

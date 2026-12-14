@@ -2890,5 +2890,160 @@ describe('Timer view decomposition', () => {
       expect(findAllDescendants(containerEl, 'routine-task-name')).toEqual([])
       expect(findAllDescendants(containerEl, 'is-queue-exhausted')).toHaveLength(1)
     })
+
+    test('RoutineSidePanelView and RoutineTimerView show Clear and Reset for manual-clear completion, and Restart and Reset for terminal ended state', async () => {
+      const { EngineStore: StoreClass } = await import('../../src/timer/store')
+      const { PhaseGraphSchema: GraphSchema } = await import('../../src/domain/phase/phase-graph')
+      const { PhaseIdSchema } = await import('../../src/domain/phase/phase')
+
+      const p1Id = PhaseIdSchema.parse('p1')
+      const p2Id = PhaseIdSchema.parse('p2')
+      const graph = GraphSchema.parse({
+        id: 'manual-terminal-routine',
+        name: 'Manual terminal routine',
+        phases: [
+          {
+            id: p1Id,
+            name: 'Warmup',
+            label: 'Warmup',
+            duration: 'PT10S',
+            kind: 'focus',
+            taskSourceId: null,
+            onCompletion: 'waitForManual',
+          },
+          {
+            id: p2Id,
+            name: 'Cooldown',
+            label: 'Cooldown',
+            duration: 'PT10S',
+            kind: 'break',
+            taskSourceId: null,
+            onCompletion: 'autoAdvance',
+          },
+        ],
+        transitions: [
+          { from: p1Id, to: p2Id },
+        ],
+      })
+
+      const store = new StoreClass(graph)
+      const mockPlugin = {
+        app: new MockApp(),
+        store,
+        settings: {
+          defaultLayout: 'standard',
+          progressMeterStyle: 'ring',
+          clockSpeedMultiplier: 1,
+        },
+        ticker: { restart: () => {} },
+        formulaPredicateRegistry: { get: () => undefined },
+        taskSourceRegistry: {
+          register: () => {},
+          resolve: () => ({ getQueue: () => [] }),
+        },
+        fallbackTaskSourceManager: { setActiveSources: () => {} },
+        updateStatusBar: () => {},
+        syncActiveViewStatusConfig: () => {},
+        activateView: async () => {},
+      }
+
+      const sidePanelLeaf = { containerEl: new MockElement() }
+      // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- mock leaf & plugin
+      const sidePanel = new RoutineSidePanelViewClass(sidePanelLeaf as unknown as WorkspaceLeaf, mockPlugin as unknown as RoutineFlowPlugin)
+      const sidePanelContentEl = new MockElement()
+      Reflect.set(sidePanel, 'contentEl', sidePanelContentEl)
+      await sidePanel.onOpen()
+
+      const timerContainerEl = new MockElement()
+      // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- mock controller & plugin
+      const timerView = new RoutineTimerViewClass({} as unknown as QueryController, asElement(timerContainerEl), mockPlugin as unknown as RoutineFlowPlugin)
+      Reflect.set(timerView, 'routineResolution', { kind: 'loaded', graph })
+      timerView.onload()
+      // Ensure loaded graph is active in view
+      Reflect.set(timerView, 'routineResolution', { kind: 'loaded', graph })
+      Reflect.set(timerView, 'lastRenderSnapshot', null)
+      // Re-render with loaded graph
+      await store.dispatch({ type: 'start' })
+
+      const readButtonText = (el: MockElement): string => {
+        if (typeof el.getText === 'function') {
+          return el.getText()
+        }
+        const raw = Reflect.get(el, 'textContent') ?? Reflect.get(el, 'text')
+        return typeof raw === 'string' ? raw : ''
+      }
+
+      const getButtonLabels = (root: MockElement): readonly string[] => {
+        const controls = findDescendant(root, 'routine-controls')
+        return controls?.children.filter(c => c.tagName === 'BUTTON').map(readButtonText) ?? []
+      }
+
+      // Complete manual-clear phase p1
+      await store.dispatch({ type: 'finish-phase' })
+      expect(store.getState().status).toBe('completed')
+
+      expect(getButtonLabels(sidePanelContentEl)).toEqual(['Clear', 'Reset'])
+      expect(getButtonLabels(timerContainerEl)).toEqual(['Clear', 'Reset'])
+
+      // Click Clear on side panel -> advances to p2 and records p1 in session history
+      const sidePanelClearBtn = findDescendant(sidePanelContentEl, 'routine-controls')?.children.find(
+        c => c.tagName === 'BUTTON' && readButtonText(c) === 'Clear',
+      )
+      expect(sidePanelClearBtn).toBeDefined()
+      sidePanelClearBtn?.click()
+      await new Promise(resolve => setTimeout(resolve, 0))
+
+      expect(store.getState().status).toBe('stopped')
+      expect(store.getState().currentPhaseId).toBe(p2Id)
+      expect(store.getState().session?.history).toHaveLength(1)
+      expect(store.getState().session?.history[0]?.endReason).toBe('completed')
+
+      // Start and finish terminal phase p2 -> ended
+      await store.dispatch({ type: 'start' })
+      await store.dispatch({ type: 'finish-phase' })
+      const endedSessionId = store.getState().session?.id
+      expect(store.getState().status).toBe('ended')
+      expect(store.getState().session?.endedAt).not.toBeNull()
+      expect(store.getState().session?.currentInstance).toBeNull()
+      expect(store.getState().session?.history).toHaveLength(2)
+
+      expect(getButtonLabels(sidePanelContentEl)).toEqual(['Restart', 'Reset'])
+      expect(getButtonLabels(timerContainerEl)).toEqual(['Restart', 'Reset'])
+
+      // Click Restart on side panel -> opens a fresh session at p1
+      const sidePanelRestartBtn = findDescendant(sidePanelContentEl, 'routine-controls')?.children.find(
+        c => c.tagName === 'BUTTON' && readButtonText(c) === 'Restart',
+      )
+      expect(sidePanelRestartBtn).toBeDefined()
+      sidePanelRestartBtn?.click()
+      await new Promise(resolve => setTimeout(resolve, 0))
+
+      expect(store.getState().status).toBe('running')
+      expect(store.getState().currentPhaseId).toBe(p1Id)
+      expect(store.getState().session?.id).not.toBe(endedSessionId)
+      expect(store.getState().session?.endedAt).toBeNull()
+      expect(store.getState().session?.history).toEqual([])
+      expect(store.getState().session?.currentInstance?.phaseId).toBe(p1Id)
+
+      // Finish through to ended again and click Restart on RoutineTimerView
+      await store.dispatch({ type: 'finish-phase' })
+      await store.dispatch({ type: 'advance-phase' })
+      await store.dispatch({ type: 'start' })
+      await store.dispatch({ type: 'finish-phase' })
+      const secondEndedSessionId = store.getState().session?.id
+      expect(store.getState().status).toBe('ended')
+
+      const timerRestartBtn = findDescendant(timerContainerEl, 'routine-controls')?.children.find(
+        c => c.tagName === 'BUTTON' && readButtonText(c) === 'Restart',
+      )
+      expect(timerRestartBtn).toBeDefined()
+      timerRestartBtn?.click()
+      await new Promise(resolve => setTimeout(resolve, 0))
+
+      expect(store.getState().status).toBe('running')
+      expect(store.getState().currentPhaseId).toBe(p1Id)
+      expect(store.getState().session?.id).not.toBe(secondEndedSessionId)
+      expect(store.getState().session?.history).toEqual([])
+    })
   })
 })
