@@ -5,13 +5,13 @@ on:
     branches: [main]
     paths:
       - ".sbx/**"
-      - "mise.toml"
+      - ".mise/**"
       - ".github/workflows/sbx-validation.yml"
   pull_request:
     branches: ["**"]
     paths:
       - ".sbx/**"
-      - "mise.toml"
+      - ".mise/**"
       - ".github/workflows/sbx-validation.yml"
   schedule:
     - cron: "0 4 * * 1"

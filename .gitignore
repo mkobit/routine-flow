@@ -77,3 +77,8 @@ build_output.log
 # needed in git. config.yaml/metadata.json/README.md/hooks stay tracked.
 .beads/issues.jsonl
 .beads/interactions.jsonl
+
+# mise local overrides
+.mise/config.local.toml
+.mise/config.*.local.toml
+.mise/mise.local.lock

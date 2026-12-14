@@ -1,0 +1,3 @@
+[tasks.validate-sbx]
+description = "Validate Docker Sandbox kit"
+run = "sbx kit validate .sbx/kit"
