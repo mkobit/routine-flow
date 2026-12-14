@@ -10,7 +10,7 @@ import { deriveStageProgress } from '../domain/phase/stage-progress'
 import { findNextPhase, findPhaseById, DEFAULT_PHASE_GRAPH, SELECTOR_PHASE_KIND } from '../timer/phase-graph-query'
 import { handleSelectorWinner } from '../timer/selector-winner'
 import { formatCountdown } from '../timer/format'
-import { decideStartAction, getPrimaryTransportLabel, resolveRoutineGraph } from '../timer/routine-selection'
+import { decideStartAction, formatRoutineIssue, getPrimaryTransportLabel, resolveRoutineGraph } from '../timer/routine-selection'
 import type { RoutineResolution } from '../timer/routine-selection'
 import { RoutineReplaceModal } from './routine-replace-modal'
 import { ResetConfirmModal } from './reset-confirm-modal'
@@ -72,6 +72,7 @@ export class RoutineTimerView extends BasesView {
   private plugin: RoutineFlowPlugin
   private unsubscribe: (() => void) | null = null
   private routineFilePath: string | null = null
+  private routineLoadGeneration = 0
   private routineResolution: RoutineResolution = { kind: 'default', graph: DEFAULT_PHASE_GRAPH }
   private isConfigOpen = false
   private timerSectionEl: HTMLElement | null = null
@@ -95,6 +96,7 @@ export class RoutineTimerView extends BasesView {
     this.containerEl.addClass('routine-timer-view')
     this.routineFilePath = this.getConfiguredRoutineFilePath()
     if (this.routineFilePath === null) {
+      this.routineLoadGeneration += 1
       this.routineResolution = { kind: 'default', graph: DEFAULT_PHASE_GRAPH }
       this.syncTaskSourcesIfActive()
     }
@@ -203,6 +205,7 @@ export class RoutineTimerView extends BasesView {
         void this.loadRoutineFile(configuredPath)
       }
       else {
+        this.routineLoadGeneration += 1
         this.syncTaskSourcesIfActive()
       }
     }
@@ -225,7 +228,23 @@ export class RoutineTimerView extends BasesView {
       this.applyContainerLayoutClass(layout)
       const errorEl = this.containerEl.createDiv({ cls: 'routine-error' })
       renderStateIcon(errorEl, ['circle-alert', 'alert-circle'])
-      errorEl.createEl('p', { text: `Routine error: ${this.routineResolution.error.message}` })
+      const errorBodyEl = errorEl.createDiv({ cls: 'routine-error-body' })
+      errorBodyEl.createEl('p', { text: `Routine error: ${this.routineResolution.error.message}` })
+      const issues = this.routineResolution.error.issues
+      if (issues !== undefined && issues.length > 0) {
+        const issuesEl = errorBodyEl.createEl('ul', { cls: 'routine-error-issues' })
+        for (const issue of issues) {
+          issuesEl.createEl('li', { text: formatRoutineIssue(issue) })
+        }
+      }
+      const retryBtn = errorEl.createEl('button', {
+        cls: 'routine-error-retry-btn',
+        text: 'Retry',
+        attr: { [ROUTINE_CONTROL_ATTR]: 'retry' },
+      })
+      retryBtn.addEventListener('click', () => {
+        this.retryRoutineLoad()
+      })
       this.renderConfigBar(this.containerEl)
       if (this.isConfigOpen) {
         this.renderConfigPanel(this.containerEl)
@@ -507,17 +526,18 @@ export class RoutineTimerView extends BasesView {
       configuredRoutinePath: this.getConfiguredRoutineFilePath(),
       onRoutineFileChange: async () => {
         this.routineFilePath = this.getConfiguredRoutineFilePath()
-        this.routineResolution = this.routineFilePath === null
-          ? { kind: 'default', graph: DEFAULT_PHASE_GRAPH }
-          : { kind: 'loading' }
         this.lastRenderSnapshot = null
         if (this.routineFilePath !== null) {
+          this.routineResolution = { kind: 'loading' }
+          this.render(this.plugin.store.getState())
           await this.loadRoutineFile(this.routineFilePath)
         }
         else {
+          this.routineLoadGeneration += 1
+          this.routineResolution = { kind: 'default', graph: DEFAULT_PHASE_GRAPH }
           this.syncTaskSourcesIfActive()
+          this.render(this.plugin.store.getState())
         }
-        this.render(this.plugin.store.getState())
       },
       onFilterConfigChange: () => this.refreshQueueView(),
       onLayoutChange: () => this.render(this.plugin.store.getState()),
@@ -686,19 +706,57 @@ export class RoutineTimerView extends BasesView {
     return typeof raw === 'string' && raw.length > 0 ? raw : null
   }
 
-  private async loadRoutineFile(path: string): Promise<void> {
-    const file = this.plugin.app.vault.getFileByPath(path)
-    const resolution: RoutineResolution = file === null
-      ? { kind: 'error', error: { message: `Routine file not found: ${path}` } }
-      : resolveRoutineGraph(await this.plugin.app.vault.cachedRead(file))
-
-    // Only apply if still the current selection — the user may have picked a different file mid-load.
-    if (this.routineFilePath === path) {
-      this.routineResolution = resolution
-      this.lastRenderSnapshot = null
+  private retryRoutineLoad(): void {
+    const path = this.getConfiguredRoutineFilePath() ?? this.routineFilePath
+    this.routineFilePath = path
+    this.lastRenderSnapshot = null
+    if (path === null) {
+      this.routineLoadGeneration += 1
+      this.routineResolution = { kind: 'default', graph: DEFAULT_PHASE_GRAPH }
       this.syncTaskSourcesIfActive()
       this.render(this.plugin.store.getState())
+      return
     }
+    this.routineResolution = { kind: 'loading' }
+    this.render(this.plugin.store.getState())
+    void this.loadRoutineFile(path)
+  }
+
+  private async readAndResolveRoutineFile(path: string): Promise<RoutineResolution> {
+    const file = this.plugin.app.vault.getFileByPath(path)
+    if (file === null) {
+      return { kind: 'error', error: { message: `Routine file not found: ${path}` } }
+    }
+    try {
+      const content = await this.plugin.app.vault.cachedRead(file)
+      return resolveRoutineGraph(content)
+    }
+    catch (err) {
+      const detail = err instanceof Error ? err.message : String(err)
+      return {
+        kind: 'error',
+        error: {
+          message: detail.length > 0
+            ? `Failed to read routine file "${path}": ${detail}`
+            : `Failed to read routine file "${path}".`,
+        },
+      }
+    }
+  }
+
+  private async loadRoutineFile(path: string): Promise<void> {
+    const generation = ++this.routineLoadGeneration
+    const resolution = await this.readAndResolveRoutineFile(path)
+
+    // Only apply if this is still the latest load for the current selection.
+    if (generation !== this.routineLoadGeneration || this.routineFilePath !== path) {
+      return
+    }
+
+    this.routineResolution = resolution
+    this.lastRenderSnapshot = null
+    this.syncTaskSourcesIfActive()
+    this.render(this.plugin.store.getState())
   }
 
   private async handleStart(graph: PhaseGraph): Promise<void> {

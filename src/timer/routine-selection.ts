@@ -1,7 +1,7 @@
 import type { PhaseGraph, PhaseGraphId } from '../domain/phase/phase-graph'
 import type { EngineStatus } from '../domain/session/engine-state'
 import { parseRoutineFile } from '../domain/routine/routine-file'
-import type { RoutineParseError } from '../domain/routine/routine-file'
+import type { RoutineParseError, RoutineParseIssue } from '../domain/routine/routine-file'
 import type { CadenceContext, CadenceRule } from '../domain/routine/cadence-selection'
 import { resolveCadenceRoutine } from '../domain/routine/cadence-selection'
 import type { EngineAction } from './reducer'
@@ -21,6 +21,23 @@ export type RoutineResolution =
 export function resolveRoutineGraph(fileContent: string): RoutineResolution {
   const result = parseRoutineFile(fileContent)
   return result.success ? { kind: 'loaded', graph: result.graph } : { kind: 'error', error: result.error }
+}
+
+/** Formats a Zod/schema issue path (e.g. `['phases', 0, 'duration']` -> `'phases[0].duration'`). */
+export function formatRoutineIssuePath(path: readonly PropertyKey[]): string {
+  return path.reduce<string>((acc, segment) => {
+    if (typeof segment === 'number') {
+      return `${acc}[${segment}]`
+    }
+    const key = typeof segment === 'symbol' ? (segment.description ?? segment.toString()) : String(segment)
+    return acc.length === 0 ? key : `${acc}.${key}`
+  }, '')
+}
+
+/** Formats a single routine validation issue with its field path (when present) and message. */
+export function formatRoutineIssue(issue: RoutineParseIssue): string {
+  const formattedPath = formatRoutineIssuePath(issue.path)
+  return formattedPath.length > 0 ? `${formattedPath}: ${issue.message}` : issue.message
 }
 
 /**
