@@ -6,6 +6,7 @@ bun = "1.4.5"
 locked = true
 http_retries = 5
 
-[tasks.validate-sbx]
+[tasks."sbx:validate"]
+alias = "validate-sbx"
 description = "Validate Docker Sandbox kit"
 run = "sbx kit validate .sbx/kit"
