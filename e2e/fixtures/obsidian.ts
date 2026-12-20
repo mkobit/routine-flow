@@ -157,10 +157,10 @@ async function acquireObsidian(
     // just the top-level PID.
     spawnOptions: { stdio: 'pipe', detached: true },
   })
-  onProcSpawned?.(proc)
   const vaultPath = copiedVault
 
   try {
+    onProcSpawned?.(proc)
     if (proc.stderr) {
       proc.stderr.on('data', (data: Buffer) => process.stderr.write(`[obsidian] ${data.toString()}`))
     }
@@ -171,22 +171,17 @@ async function acquireObsidian(
     const context = browser.contexts()[0] ?? await browser.newContext()
     const page = context.pages()[0] ?? await context.newPage()
 
+    // The renderer can expose window.app before it creates the workspace.
     await page.waitForFunction(
-      () => typeof window.app !== 'undefined',
-      { timeout: 30_000 },
-    )
-
-    // window.app existing only means the renderer booted -- workspace.json-driven leaf restore
-    // (e.g. the Tasks.base leaf) is a separate, later async step that can still be in flight here.
-    // workspace.layoutReady is Obsidian's own public signal that restore has finished.
-    await page.waitForFunction(
-      () => window.app!.workspace.layoutReady,
+      () => window.app?.workspace?.layoutReady === true,
+      undefined,
       { timeout: 30_000 },
     )
 
     // Wait for the routine-flow plugin to be loaded into Obsidian's plugin registry
     await page.waitForFunction(
-      () => window.app!.plugins?.plugins['routine-flow'] !== undefined,
+      () => window.app?.plugins?.plugins['routine-flow'] !== undefined,
+      undefined,
       { timeout: 30_000 },
     )
 

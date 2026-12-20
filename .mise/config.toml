@@ -10,3 +10,15 @@ http_retries = 5
 alias = "validate-sbx"
 description = "Validate Docker Sandbox kit"
 run = "sbx kit validate .sbx/kit"
+
+[tasks.build]
+description = "Build the Routine Flow plugin"
+run = "bun run build"
+
+[tasks."vault:dev"]
+description = "Run the example vault on the current display"
+run = "bun run vault:dev"
+
+[tasks."vault:screenshot"]
+description = "Take a screenshot of the running development vault"
+run = "bun run vault:screenshot"
