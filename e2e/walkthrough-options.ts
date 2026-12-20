@@ -14,6 +14,34 @@ export type WalkthroughStepId =
   | '05-settings-tab'
   | '06-write-back-modal'
   | '07-routine-replace-modal'
+  | '08-timer-input'
+
+const pointerActions = [
+  'hover',
+  'click',
+  'right-click',
+  'middle-click',
+  'mod-hover',
+  'mod-click',
+  'mod-right-click',
+  'mod-middle-click',
+] as const
+
+export type WalkthroughPointerAction = typeof pointerActions[number]
+
+export const WALKTHROUGH_POINTER_STEP: WalkthroughStepDef = {
+  id: '08-timer-input',
+  title: 'Timer Start button input',
+  supportedViewports: ['desktop'],
+}
+
+function parsePointerAction(value: string): WalkthroughPointerAction {
+  const action = pointerActions.find(candidate => candidate === value)
+  if (action === undefined) {
+    throw new Error(`Invalid action "${value}". Expected one of: ${pointerActions.join(', ')}`)
+  }
+  return action
+}
 
 export type WalkthroughStepDef = {
   readonly id: WalkthroughStepId
@@ -33,6 +61,7 @@ export type WalkthroughCliOptions = {
   readonly themes?: readonly WalkthroughTheme[]
   readonly viewports?: readonly WalkthroughViewport[]
   readonly steps?: readonly WalkthroughStepId[]
+  readonly action?: WalkthroughPointerAction
 }
 
 export type WalkthroughConsoleEntry = {
@@ -74,6 +103,7 @@ export type WalkthroughManifest = {
   readonly pluginDir: string
   readonly outDir: string
   readonly seed: number
+  readonly action?: WalkthroughPointerAction
   readonly targets: readonly WalkthroughMatrixTarget[]
   readonly records: readonly WalkthroughCaptureRecord[]
 }
@@ -134,6 +164,7 @@ export const WALKTHROUGH_ENV_KEYS = {
   themes: 'WALKTHROUGH_THEMES',
   viewports: 'WALKTHROUGH_VIEWPORTS',
   steps: 'WALKTHROUGH_STEPS',
+  action: 'WALKTHROUGH_ACTION',
 } as const
 
 function isWalkthroughTheme(value: string): value is WalkthroughTheme {
@@ -215,6 +246,7 @@ export function parseWalkthroughArgs(
     .option('--themes <list>', 'Comma-separated themes (dark,light)')
     .option('--viewports <list>', 'Comma-separated viewports (desktop,mobile-phone)')
     .option('--steps <list>', 'Comma-separated step IDs')
+    .option('--action <action>', `Capture a desktop timer input: ${pointerActions.join(', ')}`)
 
   program.parse([...argv], { from: 'user' })
   const opts = program.opts<{
@@ -223,6 +255,7 @@ export function parseWalkthroughArgs(
     themes?: string
     viewports?: string
     steps?: string
+    action?: string
   }>()
 
   return {
@@ -231,6 +264,7 @@ export function parseWalkthroughArgs(
     themes: opts.themes !== undefined ? parseThemes(opts.themes) : undefined,
     viewports: opts.viewports !== undefined ? parseViewports(opts.viewports) : undefined,
     steps: opts.steps !== undefined ? parseSteps(opts.steps) : undefined,
+    ...(opts.action === undefined ? {} : { action: parsePointerAction(opts.action) }),
   }
 }
 
@@ -315,6 +349,9 @@ export function serializeWalkthroughOptionsToEnv(
     ...(options.steps !== undefined
       ? [[WALKTHROUGH_ENV_KEYS.steps, options.steps.join(',')] as const]
       : []),
+    ...(options.action === undefined
+      ? []
+      : [[WALKTHROUGH_ENV_KEYS.action, options.action] as const]),
   ]
 
   return Object.fromEntries(entries)
@@ -337,6 +374,7 @@ export function readWalkthroughOptionsFromEnv(
   const rawThemes = env[WALKTHROUGH_ENV_KEYS.themes]
   const rawViewports = env[WALKTHROUGH_ENV_KEYS.viewports]
   const rawSteps = env[WALKTHROUGH_ENV_KEYS.steps]
+  const rawAction = env[WALKTHROUGH_ENV_KEYS.action]
 
   return {
     pluginDir: path.resolve(rawPluginDir),
@@ -344,5 +382,6 @@ export function readWalkthroughOptionsFromEnv(
     themes: rawThemes !== undefined && rawThemes.length > 0 ? parseThemes(rawThemes) : undefined,
     viewports: rawViewports !== undefined && rawViewports.length > 0 ? parseViewports(rawViewports) : undefined,
     steps: rawSteps !== undefined && rawSteps.length > 0 ? parseSteps(rawSteps) : undefined,
+    ...(rawAction === undefined ? {} : { action: parsePointerAction(rawAction) }),
   }
 }

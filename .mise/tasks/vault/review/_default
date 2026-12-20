@@ -4,8 +4,8 @@
 
 set -Eeuo pipefail
 
-if [[ $# -eq 0 ]]; then
-  set -- ".scratch/visual-review/$(date -u +%Y%m%dT%H%M%SZ)-$$"
+if [[ $# -eq 0 || ${1:-} == --* ]]; then
+  set -- ".scratch/visual-review/$(date -u +%Y%m%dT%H%M%SZ)-$$" "$@"
 fi
 if ! command -v ffmpeg >/dev/null; then
   printf 'Install FFmpeg to record the walkthrough GIF.\n' >&2
