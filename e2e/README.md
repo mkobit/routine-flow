@@ -2,6 +2,37 @@
 
 Playwright test suite, global setup, walkthrough capture, screenshot regeneration, and end-to-end routine workflow specs running against real Obsidian Desktop instances.
 
+## Visual review
+
+On Linux, install Xvfb, GNU timeout, and FFmpeg. From the repository root, run the same walkthrough on both revisions. Use a new output directory for each run. Omit the output argument to create a timestamped run under the current checkout's `.scratch/visual-review/`.
+
+```bash
+mise run vault:review .scratch/visual-review/before
+# Make the candidate change after mockup review.
+mise run vault:review .scratch/visual-review/after
+mise run vault:review:compare .scratch/visual-review/before .scratch/visual-review/after
+```
+
+Mise builds the plugin before each capture. The default walkthrough starts one isolated Obsidian instance and captures the timer in its idle and running states. The running case includes a GIF of the Start interaction. Set `VAULT_REVIEW_TIMEOUT` to change the default three-minute limit. Use the same theme, viewport, steps, and example data for both runs. Pass walkthrough options such as `--themes dark` to override the defaults.
+
+### Docker Sandbox
+
+Run `mise run vault:review` inside a sandbox that has the repository tools installed. To provision a dedicated sandbox with the current SBX CLI, run these commands from the checkout that owns the captures:
+
+```bash
+sbx env create .sbx/sbxenv.visual-review.yaml
+sbx env exec .sbx/sbxenv.visual-review.yaml -- ./.mise/tasks/vault/review/setup
+sbx env exec .sbx/sbxenv.visual-review.yaml -- mise run vault:review
+```
+
+Run the setup task directly once if the sandbox has no Mise binary. If Mise is already available, use `mise run vault:review:setup` inside the sandbox. It installs Xvfb, FFmpeg, the Electron runtime libraries, and the locked project tools. For a second worktree, use a distinct `--name` on all three commands. Each sandbox mounts its own checkout and writes captures to that checkout's `.scratch/`.
+
+### Review the captures
+
+Open `comparison/report.html` in the candidate directory for PNG, DOM, and console differences. Play the two `capture.gif` files from the `02-timer-running` cases to review the interaction. Use `mise run vault:dev` and `mise run vault:screenshot` for hands-on exploration and capture with a display.
+
+Describe the user goal and capture the current state before changing the UI. Follow the [Routine Flow design workflow](../design/AGENTS.md) to sketch and review the relevant surface in the existing Stitch project. After mockup review, implement the selected change and replay the same walkthrough. Use the images, GIFs, and behavior checks to decide whether to accept or revise the change.
+
 ## Subdirectories
 
 - [fixtures/README.md](fixtures/README.md) — Playwright `obsidianPage` and `mobileObsidianPage` fixtures and subprocess cleanup.

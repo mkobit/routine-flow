@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+#MISE description="Build the plugin and review timer startup headlessly with PNGs and a GIF"
+#MISE depends=["build"]
+
+set -Eeuo pipefail
+
+if [[ $# -eq 0 ]]; then
+  set -- ".scratch/visual-review/$(date -u +%Y%m%dT%H%M%SZ)-$$"
+fi
+if ! command -v ffmpeg >/dev/null; then
+  printf 'Install FFmpeg to record the walkthrough GIF.\n' >&2
+  exit 2
+fi
+output=$1
+shift
+for option in "$@"; do
+  case "$option" in
+    --out|--out=*)
+      printf 'Pass the review output directory as the first argument.\n' >&2
+      exit 2
+      ;;
+  esac
+done
+
+mkdir -p -- "$(dirname -- "$output")"
+mkdir -- "$output"
+
+review_scratch=$(mktemp -d)
+pid_file=$review_scratch/obsidian.pid
+
+cleanup() {
+  local obsidian_pid
+  # Playwright can exit on timeout before its worker releases the detached app.
+  if [[ -f $pid_file ]] && read -r obsidian_pid < "$pid_file" &&
+    [[ $obsidian_pid =~ ^[1-9][0-9]+$ ]] && kill -TERM -- "-$obsidian_pid" 2>/dev/null; then
+    for _ in {1..50}; do
+      kill -0 -- "-$obsidian_pid" 2>/dev/null || break
+      sleep 0.1
+    done
+    kill -KILL -- "-$obsidian_pid" 2>/dev/null || true
+  fi
+  rm -rf -- "$review_scratch"
+}
+trap cleanup EXIT
+
+TMPDIR="$review_scratch" WALKTHROUGH_RECORD_GIF=1 WALKTHROUGH_OBSIDIAN_PID_FILE="$pid_file" \
+  xvfb-run --auto-servernum --server-args='-screen 0 1280x800x24' \
+  timeout --kill-after=12s "${VAULT_REVIEW_TIMEOUT:-180s}" bun scripts/walkthrough.ts \
+  --plugin-dir . --out "$output" --themes light --viewports desktop \
+  --steps 01-timer-idle,02-timer-running "$@"

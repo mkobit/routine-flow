@@ -33,6 +33,7 @@ coverage
 playwright-report/
 test-results/
 .test-output/
+/.scratch/
 .obsidian-bin/
 e2e/test-vault/
 # Plugin install artifacts inside the example vault — excluded from git

@@ -1,6 +1,11 @@
 import type { BrowserContext, ConsoleMessage, Page } from '@playwright/test'
+import { execFile } from 'node:child_process'
+import { writeFileSync } from 'node:fs'
 import * as fs from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import * as path from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
+import { promisify } from 'node:util'
 import {
   acquireObsidian,
   closeMobileSidebars,
@@ -94,6 +99,56 @@ function attachConsoleCollectors(
   context.on('page', attachPage)
 }
 
+async function recordTimerStart(page: Page, gifPath: string, startTimer: () => Promise<void>): Promise<void> {
+  const framesDir = await fs.mkdtemp(path.join(tmpdir(), 'routine-flow-gif-'))
+  const framesPerSecond = 4
+  const frameIntervalMs = 1000 / framesPerSecond
+  const frameCount = 16
+
+  try {
+    const [recording, interaction] = await Promise.allSettled([
+      (async () => {
+        const start = performance.now()
+        for (const index of Array.from({ length: frameCount }).keys()) {
+          await delay(Math.max(0, start + index * frameIntervalMs - performance.now()))
+          await page.screenshot({ path: path.join(framesDir, `frame-${index}.png`) })
+        }
+      })(),
+      (async () => {
+        await delay(500)
+        await startTimer()
+      })(),
+    ])
+    if (recording.status === 'rejected') {
+      throw new Error('Could not capture timer GIF frames', { cause: recording.reason })
+    }
+    if (interaction.status === 'rejected') {
+      throw new Error('Could not start the timer', { cause: interaction.reason })
+    }
+
+    await page.screenshot({ path: path.join(framesDir, `frame-${frameCount}.png`) })
+    await promisify(execFile)('ffmpeg', [
+      '-nostdin',
+      '-loglevel',
+      'error',
+      '-filter_complex_threads',
+      '1',
+      '-framerate',
+      String(framesPerSecond),
+      '-i',
+      path.join(framesDir, 'frame-%d.png'),
+      '-filter_complex',
+      'scale=960:-1:flags=lanczos,split[a][b];[a]palettegen[p];[b][p]paletteuse',
+      '-loop',
+      '0',
+      gifPath,
+    ], { timeout: 30_000, killSignal: 'SIGKILL' })
+  }
+  finally {
+    await fs.rm(framesDir, { recursive: true, force: true })
+  }
+}
+
 async function executeStep(
   stepId: WalkthroughStepId,
   page: Page,
@@ -120,9 +175,18 @@ async function executeStep(
       await openDefaultBasesView(page, viewport)
       const view = page.locator('.workspace-leaf-content[data-type="bases"] .routine-timer-view')
       await expect(view).toHaveAttribute('data-view-graph-id', 'default')
-      await page.locator('.workspace-leaf-content[data-type="bases"] .routine-controls').getByRole('button', { name: 'Start' }).click()
-      await expect(page.locator('.workspace-leaf-content[data-type="bases"] .routine-timer-panel h2')).toHaveText(/^Focus \d{2}:\d{2} \(running\)$/)
-      await freezeTicker(page)
+      const startTimer = async () => {
+        await view.locator('.routine-controls').getByRole('button', { name: 'Start' }).click()
+        await expect(view.locator('.routine-timer-panel h2')).toHaveText(/^Focus \d{2}:\d{2} \(running\)$/)
+        await freezeTicker(page)
+      }
+      if (process.env.WALKTHROUGH_RECORD_GIF === '1') {
+        const { dir, name } = path.parse(pngPath)
+        await recordTimerStart(page, path.join(dir, `${name}.gif`), startTimer)
+      }
+      else {
+        await startTimer()
+      }
       await page.screenshot({ path: pngPath })
       const snapshot = await view.ariaSnapshot()
       await fs.writeFile(domPath, `${snapshot}\n`, 'utf8')
@@ -275,7 +339,12 @@ test('capture walkthrough artifacts across themes and viewports', async () => {
   for (const target of targets) {
     const viewportSize = getViewportSize(target.viewport)
     const port = await findFreePort()
-    const resources = await acquireObsidian(port, port, undefined, target.theme, options.pluginDir)
+    const pidFile = process.env.WALKTHROUGH_OBSIDIAN_PID_FILE
+    const resources = await acquireObsidian(port, port, (proc) => {
+      if (pidFile !== undefined && proc.pid !== undefined) {
+        writeFileSync(pidFile, `${proc.pid}\n`)
+      }
+    }, target.theme, options.pluginDir)
 
     try {
       let consoleEntries: readonly WalkthroughConsoleEntry[] = []
@@ -289,6 +358,9 @@ test('capture walkthrough artifacts across themes and viewports', async () => {
       else {
         await enableMobileEmulation(resources.page, { device: 'phone' })
       }
+
+      await expect.poll(() => evaluateObsidian(resources.page, app =>
+        app.vault.getMarkdownFiles().every(file => app.metadataCache.getFileCache(file) !== null)), { timeout: 30_000 }).toBe(true)
 
       for (const step of steps) {
         if (!isStepSupportedOnViewport(step, target.viewport)) {
@@ -369,6 +441,9 @@ test('capture walkthrough artifacts across themes and viewports', async () => {
     }
     finally {
       await releaseObsidian(resources, port)
+      if (pidFile !== undefined) {
+        await fs.rm(pidFile, { force: true })
+      }
     }
   }
 
