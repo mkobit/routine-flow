@@ -82,7 +82,11 @@ interface FixtureStepInput {
   readonly consoleEntries?: readonly WalkthroughConsoleEntry[]
 }
 
-async function createCaptureDir(dir: string, steps: readonly FixtureStepInput[]): Promise<void> {
+async function createCaptureDir(
+  dir: string,
+  steps: readonly FixtureStepInput[],
+  action?: WalkthroughManifest['action'],
+): Promise<void> {
   await fs.mkdir(dir, { recursive: true })
   const records = await Promise.all(steps.map(async (step): Promise<WalkthroughCaptureRecord> => {
     const viewportSize = step.viewport === 'desktop'
@@ -141,6 +145,7 @@ async function createCaptureDir(dir: string, steps: readonly FixtureStepInput[])
     pluginDir: '/tmp/plugin',
     outDir: dir,
     seed: 424_242,
+    ...(action === undefined ? {} : { action }),
     targets: [{ theme: 'dark', viewport: 'desktop', label: 'dark-desktop' }],
     records,
   }
@@ -221,6 +226,22 @@ describe('walk-compare error normalization', () => {
 })
 
 describe('walk-compare classification, sorting, and report generation', () => {
+  test('rejects a different pointer action before writing a report', async () => {
+    await withTempDir('walk-compare-action-', async (root) => {
+      const beforeDir = path.join(root, 'before')
+      const afterDir = path.join(root, 'after')
+      const outDir = path.join(root, 'out')
+      await createCaptureDir(beforeDir, [], 'right-click')
+      await createCaptureDir(afterDir, [], 'mod-click')
+
+      const options = parseWalkCompareArgs(['--before', beforeDir, '--after', afterDir, '--out', outDir])
+      const error: unknown = await runWalkCompare(options).catch((reason: unknown) => reason)
+      expect(error).toMatchObject({ message: 'The two captures must use the same pointer action' })
+      const written = await fs.stat(outDir).then(() => true, () => false)
+      expect(written).toBe(false)
+    })
+  })
+
   test('classifies identical, changed, dimension_mismatch, skipped, and error cases and sorts report.md', async () => {
     await withTempDir('walk-compare-test-', async (root) => {
       const beforeDir = path.join(root, 'before')

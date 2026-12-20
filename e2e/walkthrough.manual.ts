@@ -1,4 +1,4 @@
-import type { BrowserContext, ConsoleMessage, Page } from '@playwright/test'
+import type { BrowserContext, ConsoleMessage, Locator, Page } from '@playwright/test'
 import { execFile } from 'node:child_process'
 import { writeFileSync } from 'node:fs'
 import * as fs from 'node:fs/promises'
@@ -29,9 +29,11 @@ import {
   getWalkthroughOutputPaths,
   isStepSupportedOnViewport,
   readWalkthroughOptionsFromEnv,
+  WALKTHROUGH_POINTER_STEP,
   type WalkthroughCaptureRecord,
   type WalkthroughConsoleEntry,
   type WalkthroughManifest,
+  type WalkthroughPointerAction,
   type WalkthroughStepId,
   type WalkthroughViewport,
 } from './walkthrough-options'
@@ -99,7 +101,7 @@ function attachConsoleCollectors(
   context.on('page', attachPage)
 }
 
-async function recordTimerStart(page: Page, gifPath: string, startTimer: () => Promise<void>): Promise<void> {
+async function recordTimerInteraction(page: Page, gifPath: string, interact: () => Promise<void>): Promise<void> {
   const framesDir = await fs.mkdtemp(path.join(tmpdir(), 'routine-flow-gif-'))
   const framesPerSecond = 4
   const frameIntervalMs = 1000 / framesPerSecond
@@ -116,14 +118,14 @@ async function recordTimerStart(page: Page, gifPath: string, startTimer: () => P
       })(),
       (async () => {
         await delay(500)
-        await startTimer()
+        await interact()
       })(),
     ])
     if (recording.status === 'rejected') {
       throw new Error('Could not capture timer GIF frames', { cause: recording.reason })
     }
     if (interaction.status === 'rejected') {
-      throw new Error('Could not start the timer', { cause: interaction.reason })
+      throw new Error('Could not perform the timer input', { cause: interaction.reason })
     }
 
     await page.screenshot({ path: path.join(framesDir, `frame-${frameCount}.png`) })
@@ -149,6 +151,28 @@ async function recordTimerStart(page: Page, gifPath: string, startTimer: () => P
   }
 }
 
+async function performPointerAction(target: Locator, action: WalkthroughPointerAction): Promise<void> {
+  const modifiers: Array<'ControlOrMeta'> = action.startsWith('mod-') ? ['ControlOrMeta'] : []
+  if (action === 'mod-hover') {
+    const { keyboard } = target.page()
+    await keyboard.down('ControlOrMeta')
+    try {
+      await target.hover()
+      await delay(750)
+    }
+    finally {
+      await keyboard.up('ControlOrMeta')
+    }
+    return
+  }
+  if (action === 'hover') {
+    await target.hover()
+    return
+  }
+  const button = action.endsWith('right-click') ? 'right' : action.endsWith('middle-click') ? 'middle' : 'left'
+  await target.click({ button, modifiers })
+}
+
 async function executeStep(
   stepId: WalkthroughStepId,
   page: Page,
@@ -156,6 +180,7 @@ async function executeStep(
   viewport: WalkthroughViewport,
   pngPath: string,
   domPath: string,
+  action?: WalkthroughPointerAction,
 ): Promise<void> {
   switch (stepId) {
     case '01-timer-idle': {
@@ -170,22 +195,30 @@ async function executeStep(
       break
     }
 
-    case '02-timer-running': {
+    case '02-timer-running':
+    case '08-timer-input': {
       await dispatchAction(page, { type: 'stop' })
       await openDefaultBasesView(page, viewport)
       const view = page.locator('.workspace-leaf-content[data-type="bases"] .routine-timer-view')
       await expect(view).toHaveAttribute('data-view-graph-id', 'default')
-      const startTimer = async () => {
-        await view.locator('.routine-controls').getByRole('button', { name: 'Start' }).click()
-        await expect(view.locator('.routine-timer-panel h2')).toHaveText(/^Focus \d{2}:\d{2} \(running\)$/)
+      const startButton = view.locator('.routine-controls').getByRole('button', { name: 'Start' })
+      await expect(startButton).toBeVisible()
+      const interact = async () => {
+        if (action !== undefined) {
+          await performPointerAction(startButton, action)
+        }
+        else {
+          await startButton.click()
+          await expect(view.locator('.routine-timer-panel h2')).toHaveText(/^Focus \d{2}:\d{2} \(running\)$/)
+        }
         await freezeTicker(page)
       }
-      if (process.env.WALKTHROUGH_RECORD_GIF === '1') {
+      if (action !== undefined || process.env.WALKTHROUGH_RECORD_GIF === '1') {
         const { dir, name } = path.parse(pngPath)
-        await recordTimerStart(page, path.join(dir, `${name}.gif`), startTimer)
+        await recordTimerInteraction(page, path.join(dir, `${name}.gif`), interact)
       }
       else {
-        await startTimer()
+        await interact()
       }
       await page.screenshot({ path: pngPath })
       const snapshot = await view.ariaSnapshot()
@@ -328,8 +361,10 @@ async function executeStep(
 test('capture walkthrough artifacts across themes and viewports', async () => {
   const defaultOutDir = path.join(ROOT_DIR, '.test-output', 'walkthrough')
   const options = readWalkthroughOptionsFromEnv(process.env, ROOT_DIR, defaultOutDir)
-  const targets = buildWalkthroughTargets(options.themes, options.viewports)
-  const steps = filterWalkthroughSteps(options.steps)
+  const targets = buildWalkthroughTargets(options.themes, options.action === undefined ? options.viewports : ['desktop'])
+  const steps = options.action === undefined
+    ? filterWalkthroughSteps(options.steps)
+    : [...filterWalkthroughSteps(['01-timer-idle']), WALKTHROUGH_POINTER_STEP]
   const seed = resolveVaultSeed()
 
   await fs.mkdir(options.outDir, { recursive: true })
@@ -392,6 +427,7 @@ test('capture walkthrough artifacts across themes and viewports', async () => {
             target.viewport,
             paths.pngPath,
             paths.domPath,
+            options.action,
           )
           const stepConsole = consoleEntries.slice(startIdx)
           await fs.writeFile(paths.consolePath, JSON.stringify(stepConsole, null, 2), 'utf8')
@@ -452,6 +488,7 @@ test('capture walkthrough artifacts across themes and viewports', async () => {
     pluginDir: options.pluginDir,
     outDir: options.outDir,
     seed,
+    ...(options.action === undefined ? {} : { action: options.action }),
     targets,
     records,
   }

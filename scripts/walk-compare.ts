@@ -48,6 +48,7 @@ const WalkthroughManifestSchema = z.object({
   pluginDir: z.string(),
   outDir: z.string(),
   seed: z.number(),
+  action: z.string().optional(),
   targets: z.array(z.object({
     theme: z.string(),
     viewport: z.string(),
@@ -505,6 +506,9 @@ export async function runWalkCompare(
   const startedAt = Temporal.Now.instant().toString()
   const beforeManifest = await readWalkthroughManifest(options.beforeDir)
   const afterManifest = await readWalkthroughManifest(options.afterDir)
+  if (beforeManifest.action !== afterManifest.action) {
+    throw new Error('The two captures must use the same pointer action')
+  }
 
   const beforeMap = new Map(beforeManifest.records.map(r => [caseKey(r), r]))
   const afterMap = new Map(afterManifest.records.map(r => [caseKey(r), r]))

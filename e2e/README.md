@@ -15,6 +15,17 @@ mise run vault:review:compare .scratch/visual-review/before .scratch/visual-revi
 
 Mise builds the plugin before each capture. The default walkthrough starts one isolated Obsidian instance and captures the timer in its idle and running states. The running case includes a GIF of the Start interaction. Set `VAULT_REVIEW_TIMEOUT` to change the default three-minute limit. Use the same theme, viewport, steps, and example data for both runs. Pass walkthrough options such as `--themes dark` to override the defaults.
 
+### Choose a pointer action
+
+Use `--action` to select `hover`, `click` (left), `right-click`, `middle-click`, `mod-hover`, `mod-click`, `mod-right-click`, or `mod-middle-click`. Mod is Ctrl on Linux and Windows and Command on macOS.
+
+```bash
+mise run vault:review .scratch/visual-review/before-right-click --action right-click
+mise run vault:review --action mod-middle-click
+```
+
+Action mode records the idle timer and the selected input on the desktop Start button. The result and GIF are in the `08-timer-input` case. A gesture can leave the timer unchanged. When you omit `--action`, the walkthrough still clicks Start and verifies that the timer runs. Compare two captures of the same action.
+
 ### Docker Sandbox
 
 Run `mise run vault:review` inside a sandbox that has the repository tools installed. To provision a dedicated sandbox with the current SBX CLI, run these commands from the checkout that owns the captures:

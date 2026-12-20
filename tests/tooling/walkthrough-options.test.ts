@@ -54,6 +54,28 @@ describe('walkthrough CLI argument parsing', () => {
     })
   })
 
+  test.each([
+    'hover',
+    'click',
+    'right-click',
+    'middle-click',
+    'mod-hover',
+    'mod-click',
+    'mod-right-click',
+    'mod-middle-click',
+  ])('preserves the %s action for the Playwright worker', (action) => {
+    const parsed = parseWalkthroughArgs(['--plugin-dir', '/tmp/plugin', '--out', '/tmp/out', '--action', action])
+    const env = serializeWalkthroughOptionsToEnv(parsed)
+
+    expect(env.WALKTHROUGH_ACTION).toBe(action)
+    expect(readWalkthroughOptionsFromEnv(env).action).toBe(action)
+  })
+
+  test('rejects an unsupported pointer action', () => {
+    expect(() => parseWalkthroughArgs(['--plugin-dir', '/tmp/plugin', '--out', '/tmp/out', '--action', 'double-click']))
+      .toThrow(/Invalid action "double-click"/)
+  })
+
   test('throws when required --plugin-dir or --out is missing', () => {
     expect(() => parseWalkthroughArgs(['--plugin-dir', '/tmp/plugin'])).toThrow()
     expect(() => parseWalkthroughArgs(['--out', '/tmp/out'])).toThrow()
