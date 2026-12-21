@@ -16,5 +16,9 @@
 - **Skipping a timed phase**: dispatch `{ type: 'advance-phase' }` via `evaluateObsidian` rather than looping ticks or `waitForTimeout`; it lands at `stopped`, so click Start again to run the new phase.
 - **Dotted frontmatter keys**: a Bases property id is `<source>.<name>`. A frontmatter key that itself contains a dot (e.g. a key literally named `note.type`) needs `note.<full-key>` (i.e. `note.note.type`) to resolve — the plain form parses as source=note/name=type and silently misses.
 - **Regenerating the generated vault**: always use `rebuildGeneratedVault` (`e2e/vault/generator.ts`), never `generateVault` + `writeVault` (leaves stale notes when a routine's generated note count shrinks).
-- **Desktop Settings window**: on desktop, `app.setting.open()` opens a separate Electron `BrowserWindow` without `window.app`. Start `context.waitForEvent('page')` before `app.setting.open()` and drive UI locators against that page (see `e2e/specs/modals/settings-tab.e2e.ts`), while keeping `evaluateObsidian` calls on `obsidianPage.page`.
-- **Mobile emulation**: use `mobileObsidianPage` or `enableMobileEmulation`, `setMobileViewport` ($\le 550$ px phone, $> 550$ px tablet), and `openMobileSettings` / `closeMobileSettings` (mobile `app.setting.open()` opens an in-page modal, not a separate window).
+
+## Native mobile and Settings tests
+
+Use [native-test.ts](fixtures/native-test.ts) for isolated Bun/CDP tests. Open desktop Settings with [openSettings](helpers/native-walkthrough.ts) and send input to the new target. Keep renderer evaluation calls on the workspace renderer. On mobile, Settings opens in a modal in the workspace renderer.
+
+Use a viewport of 550 CSS pixels or less for Obsidian phone mode. Use a larger viewport for tablet mode.

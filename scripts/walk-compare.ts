@@ -45,6 +45,7 @@ const WalkthroughCaptureRecordSchema = z.object({
 
 const WalkthroughManifestSchema = z.object({
   schemaVersion: z.literal('1.0.0'),
+  snapshotFormat: z.literal('cdp-ax-v1').optional(),
   pluginDir: z.string(),
   outDir: z.string(),
   seed: z.number(),
@@ -258,6 +259,7 @@ async function compareSingleCase(
   beforeRecord: WalkthroughCaptureRecord | undefined,
   afterRecord: WalkthroughCaptureRecord | undefined,
   options: WalkCompareCliOptions,
+  sameSnapshotFormat: boolean,
 ): Promise<CaseReportDetail> {
   const ref = afterRecord ?? beforeRecord
   if (!ref) {
@@ -343,7 +345,11 @@ async function compareSingleCase(
   const afterDomText = afterDom
     ? await fs.readFile(path.join(options.outDir, afterDom), 'utf8')
     : ''
-  const domDiff = beforeDom && afterDom ? createUnifiedDiff(beforeDomText, afterDomText) : ''
+  const domDiff = beforeDom && afterDom
+    ? sameSnapshotFormat
+      ? createUnifiedDiff(beforeDomText, afterDomText)
+      : 'The accessibility snapshot formats differ. Capture both versions with the same walkthrough runner to compare them.'
+    : ''
 
   if (!beforeRecord || !afterRecord || beforeRecord.status === 'error' || afterRecord.status === 'error') {
     const errorParts = [
@@ -534,7 +540,12 @@ export async function runWalkCompare(
 
   const details: CaseReportDetail[] = []
   for (const key of orderedKeys) {
-    const detail = await compareSingleCase(beforeMap.get(key), afterMap.get(key), options)
+    const detail = await compareSingleCase(
+      beforeMap.get(key),
+      afterMap.get(key),
+      options,
+      beforeManifest.snapshotFormat === afterManifest.snapshotFormat,
+    )
     details.push(detail)
   }
 

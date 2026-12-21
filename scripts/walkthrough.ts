@@ -36,7 +36,7 @@ async function main(): Promise<void> {
   const exitCode = await new Promise<number>((resolve, reject) => {
     const proc = spawn(
       'bun',
-      ['x', 'playwright', 'test', '--config=e2e/walkthrough.playwright.config.ts'],
+      ['e2e/walkthrough.manual.ts'],
       { cwd: ROOT_DIR, env, stdio: 'inherit' },
     )
     proc.on('error', reject)

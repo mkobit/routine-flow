@@ -100,6 +100,7 @@ export type WalkthroughCaptureRecord = {
 
 export type WalkthroughManifest = {
   readonly schemaVersion: '1.0.0'
+  readonly snapshotFormat?: 'cdp-ax-v1'
   readonly pluginDir: string
   readonly outDir: string
   readonly seed: number
