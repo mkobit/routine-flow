@@ -13,7 +13,7 @@ Docker Sandbox (`sbx`) environment definitions and toolchain mixin kit for runni
 
 - [`sbxenv.yaml:workspace`](sbxenv.yaml), [`sbxenv.claude.yaml:workspace`](sbxenv.claude.yaml), and [`sbxenv.agy.yaml:workspace`](sbxenv.agy.yaml): all environments set `workspace.clone: false` and include `./kit`.
 - [`kit/spec.yaml:permissions.network.allow`](kit/spec.yaml): restricts outbound network access to `mise.run`, `mise.jdx.dev`, `github.com`, `api.github.com`, `*.githubusercontent.com`, `registry.npmjs.org`, `bun.sh`, `releases.obsidian.md`, and `github-releases.githubusercontent.com`.
-- [`kit/spec.yaml:setup.install`](kit/spec.yaml) and [`kit/spec.yaml:environment.variables`](kit/spec.yaml): pin `MISE_VERSION=v2026.8.14`, `bun@1.4.5`, and `github:gastownhall/beads@1.3.1` for user `1000`, and set `DISPLAY: ":99"` and `XDG_RUNTIME_DIR: /tmp/runtime-agent`.
+- [`kit/spec.yaml:setup.install`](kit/spec.yaml) and [`kit/spec.yaml:environment.variables`](kit/spec.yaml): pin `MISE_VERSION=v2026.8.14`, `bun@1.4.5`, and `github:gastownhall/beads@1.4.2` for user `1000`, and set `DISPLAY: ":99"` and `XDG_RUNTIME_DIR: /tmp/runtime-agent`.
 
 ## Side Effects
 
