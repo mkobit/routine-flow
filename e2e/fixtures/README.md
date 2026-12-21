@@ -4,9 +4,9 @@ Playwright test fixtures and subprocess lifecycle utilities for launching, conne
 
 ## Interface
 
-- [obsidian.ts:test](obsidian.ts) and [obsidian.ts:expect](obsidian.ts) extend `@playwright/test` with [obsidian.ts:ObsidianPage](obsidian.ts) (`obsidianPage` and `mobileObsidianPage` fixtures).
+- [native-test.ts](native-test.ts) runs Bun tests against an isolated Obsidian session from [native-obsidian.ts](native-obsidian.ts).
+- [obsidian.ts:test](obsidian.ts) and [obsidian.ts:expect](obsidian.ts) extend `@playwright/test` with [obsidian.ts:ObsidianPage](obsidian.ts) (`obsidianPage` fixture).
 - [obsidian.ts:acquireObsidian](obsidian.ts), [obsidian.ts:releaseObsidian](obsidian.ts), and [obsidian.ts:findFreePort](obsidian.ts) manage manual Obsidian launch, CDP connection, and cleanup, returning [obsidian.ts:ObsidianResources](obsidian.ts).
-- [obsidian.ts](obsidian.ts) re-exports mobile emulation helpers and types ([obsidian.ts:MobileDevice](obsidian.ts), [obsidian.ts:EnableMobileEmulationOptions](obsidian.ts), [obsidian.ts:MOBILE_VIEWPORTS](obsidian.ts), [obsidian.ts:enableMobileEmulation](obsidian.ts), [obsidian.ts:setMobileViewport](obsidian.ts), [obsidian.ts:openMobileSettings](obsidian.ts), [obsidian.ts:closeMobileSettings](obsidian.ts), [obsidian.ts:closeMobileSidebars](obsidian.ts), [obsidian.ts:getMobileSettingsModal](obsidian.ts), [obsidian.ts:expectInPageSettingsModal](obsidian.ts)).
 - [process-lifecycle.ts:terminateProcess](process-lifecycle.ts) sends `SIGTERM` to a detached process group (`-pid`) and escalates to `SIGKILL` after `sigkillEscalationMs` (default `5000`).
 
 ## Invariants
@@ -20,4 +20,3 @@ Playwright test fixtures and subprocess lifecycle utilities for launching, conne
 
 - [obsidian.ts:acquireObsidian](obsidian.ts) copies the template vault into a temporary directory via `ObsidianLauncher.setupVault({ copy: true })`, optionally applies a theme via `applyViewMode`, spawns an Obsidian Electron process listening on `--remote-debugging-port`, and caches Obsidian binaries in `OBSIDIAN_CACHE_DIR` (or `.obsidian-cache`).
 - [obsidian.ts:releaseObsidian](obsidian.ts) closes the CDP browser, sends `Browser.close` (falling back to [process-lifecycle.ts:terminateProcess](process-lifecycle.ts)), and deletes both `configDir` and `vaultPath` temporary directories.
-- [obsidian.ts:mobileObsidianPage](obsidian.ts) sets `localStorage.EmulateMobile = '1'`, resizes the viewport, and reloads the Obsidian renderer page.

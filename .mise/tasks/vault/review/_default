@@ -30,7 +30,7 @@ pid_file=$review_scratch/obsidian.pid
 
 cleanup() {
   local obsidian_pid
-  # Playwright can exit on timeout before its worker releases the detached app.
+  # A timeout can stop the capture process before it releases the detached app.
   if [[ -f $pid_file ]] && read -r obsidian_pid < "$pid_file" &&
     [[ $obsidian_pid =~ ^[1-9][0-9]+$ ]] && kill -TERM -- "-$obsidian_pid" 2>/dev/null; then
     for _ in {1..50}; do

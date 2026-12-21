@@ -1,24 +1,13 @@
-import type { BrowserContext, ConsoleMessage, Locator, Page } from '@playwright/test'
 import { execFile } from 'node:child_process'
-import { writeFileSync } from 'node:fs'
 import * as fs from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import * as path from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { promisify } from 'node:util'
-import {
-  acquireObsidian,
-  closeMobileSidebars,
-  closeMobileSettings,
-  enableMobileEmulation,
-  expect,
-  findFreePort,
-  openMobileSettings,
-  releaseObsidian,
-  test,
-} from './fixtures/obsidian'
-import { selectBasesSubView } from './helpers/bases'
-import { evaluateObsidian } from './helpers/evaluate'
+import type { CdpClient } from './cdp/client'
+import { launchNativeObsidian } from './fixtures/native-obsidian'
+import { capture, click, collectConsole, closeMobileSettings, closeMobileSidebars, enableMobileEmulation, setViewport, evaluateObsidian, expectText, openSettings, visible, waitFor } from './helpers/native-walkthrough'
+import { rebuildGeneratedVault, stripGitignoredVaultState } from './vault'
 import { createNote, writeNoteToVault } from './vault'
 import { resolveVaultSeed } from './vault/seed'
 import type { EngineAction } from '../src/timer/reducer'
@@ -42,66 +31,47 @@ const PLUGIN_ID = 'routine-flow'
 const ROOT_DIR = path.resolve(import.meta.dirname, '..')
 const WRITE_BACK_TASK_PATH = 'walkthrough-write-back-task.md'
 
-function dispatchAction(page: Page, action: EngineAction): Promise<unknown> {
+function dispatchAction(page: CdpClient, action: EngineAction): Promise<unknown> {
   return evaluateObsidian(page, (app, args: { pluginId: typeof PLUGIN_ID, action: EngineAction }) =>
     app.plugins.plugins[args.pluginId]!.store.dispatch(args.action), { pluginId: PLUGIN_ID, action })
 }
 
-async function freezeTicker(page: Page): Promise<void> {
+async function freezeTicker(page: CdpClient): Promise<void> {
   await evaluateObsidian(page, (app, args: { pluginId: typeof PLUGIN_ID }) => {
     app.plugins.plugins[args.pluginId]!.ticker.stop()
   }, { pluginId: PLUGIN_ID })
 }
 
-async function openDefaultBasesView(page: Page, viewport: WalkthroughViewport): Promise<void> {
-  await evaluateObsidian(page, async (app) => {
+async function openBasesView(page: CdpClient, viewport: WalkthroughViewport, viewName = 'Default'): Promise<void> {
+  await evaluateObsidian(page, async (app, name) => {
     const file = app.vault.getFileByPath('Tasks.base')
     if (!file) {
       throw new Error('Tasks.base not found')
     }
     const leaf = app.workspace.getLeavesOfType('bases')[0] ?? app.workspace.getLeaf('tab')
-    await leaf.openFile(file)
+    await leaf.setViewState({
+      type: 'bases',
+      state: { file: file.path, viewName: name },
+      active: true,
+    })
     await app.workspace.revealLeaf(leaf)
-  })
+  }, viewName)
   if (viewport === 'mobile-phone') {
     await closeMobileSidebars(page)
   }
-  await selectBasesSubView(page, 'Default')
 }
 
-function attachConsoleCollectors(
-  context: BrowserContext,
-  onEntry: (entry: WalkthroughConsoleEntry) => void,
-): void {
-  const attachPage = (targetPage: Page) => {
-    targetPage.on('console', (msg: ConsoleMessage) => {
-      const level = msg.type()
-      if (level === 'error' || level === 'warning') {
-        onEntry({
-          source: 'console',
-          level,
-          text: msg.text(),
-          location: msg.location()?.url ?? '',
-        })
-      }
-    })
-    targetPage.on('pageerror', (err: Error) => {
-      onEntry({
-        source: 'pageerror',
-        level: 'error',
-        text: err.message,
-        location: '',
-      })
-    })
-  }
+const bases = '.workspace-leaf-content[data-type="bases"]'
+const timer = `${bases} .routine-timer-view`
+const heading = `${bases} .routine-timer-panel h2`
+const startButton = { selector: `${timer} .routine-controls button`, text: 'Start' }
+const running = /^Focus \d{2}:\d{2} \(running\)$/
 
-  for (const existingPage of context.pages()) {
-    attachPage(existingPage)
-  }
-  context.on('page', attachPage)
+async function expectGraph(page: CdpClient, graph: string): Promise<void> {
+  await waitFor(() => visible(page, { selector: `${timer}[data-view-graph-id="${graph}"]` }))
 }
 
-async function recordTimerInteraction(page: Page, gifPath: string, interact: () => Promise<void>): Promise<void> {
+async function recordTimerInteraction(page: CdpClient, gifPath: string, interact: () => Promise<void>): Promise<void> {
   const framesDir = await fs.mkdtemp(path.join(tmpdir(), 'routine-flow-gif-'))
   const framesPerSecond = 4
   const frameIntervalMs = 1000 / framesPerSecond
@@ -113,7 +83,7 @@ async function recordTimerInteraction(page: Page, gifPath: string, interact: () 
         const start = performance.now()
         for (const index of Array.from({ length: frameCount }).keys()) {
           await delay(Math.max(0, start + index * frameIntervalMs - performance.now()))
-          await page.screenshot({ path: path.join(framesDir, `frame-${index}.png`) })
+          await Bun.write(path.join(framesDir, `frame-${index}.png`), await page.captureScreenshot())
         }
       })(),
       (async () => {
@@ -128,7 +98,7 @@ async function recordTimerInteraction(page: Page, gifPath: string, interact: () 
       throw new Error('Could not perform the timer input', { cause: interaction.reason })
     }
 
-    await page.screenshot({ path: path.join(framesDir, `frame-${frameCount}.png`) })
+    await Bun.write(path.join(framesDir, `frame-${frameCount}.png`), await page.captureScreenshot())
     await promisify(execFile)('ffmpeg', [
       '-nostdin',
       '-loglevel',
@@ -151,65 +121,36 @@ async function recordTimerInteraction(page: Page, gifPath: string, interact: () 
   }
 }
 
-async function performPointerAction(target: Locator, action: WalkthroughPointerAction): Promise<void> {
-  const modifiers: Array<'ControlOrMeta'> = action.startsWith('mod-') ? ['ControlOrMeta'] : []
-  if (action === 'mod-hover') {
-    const { keyboard } = target.page()
-    await keyboard.down('ControlOrMeta')
-    try {
-      await target.hover()
-      await delay(750)
-    }
-    finally {
-      await keyboard.up('ControlOrMeta')
-    }
-    return
-  }
-  if (action === 'hover') {
-    await target.hover()
-    return
-  }
-  const button = action.endsWith('right-click') ? 'right' : action.endsWith('middle-click') ? 'middle' : 'left'
-  await target.click({ button, modifiers })
-}
-
 async function executeStep(
   stepId: WalkthroughStepId,
-  page: Page,
+  page: CdpClient,
+  port: number,
   vaultPath: string,
   viewport: WalkthroughViewport,
   pngPath: string,
   domPath: string,
-  action?: WalkthroughPointerAction,
+  action: WalkthroughPointerAction | undefined,
+  onConsoleEntry: (entry: WalkthroughConsoleEntry) => void,
 ): Promise<void> {
   switch (stepId) {
     case '01-timer-idle': {
       await dispatchAction(page, { type: 'stop' })
-      await openDefaultBasesView(page, viewport)
-      const view = page.locator('.workspace-leaf-content[data-type="bases"] .routine-timer-view')
-      await expect(view).toHaveAttribute('data-view-graph-id', 'default')
-      await expect(page.locator('.workspace-leaf-content[data-type="bases"] .routine-timer-panel h2')).toHaveText(/^Focus \d{2}:\d{2} \(stopped\)$/)
-      await page.screenshot({ path: pngPath })
-      const snapshot = await view.ariaSnapshot()
-      await fs.writeFile(domPath, `${snapshot}\n`, 'utf8')
+      await openBasesView(page, viewport)
+      await expectGraph(page, 'default')
+      await expectText(page, heading, /^Focus \d{2}:\d{2} \(stopped\)$/)
+      await capture(page, { selector: timer }, pngPath, domPath)
       break
     }
 
     case '02-timer-running':
     case '08-timer-input': {
       await dispatchAction(page, { type: 'stop' })
-      await openDefaultBasesView(page, viewport)
-      const view = page.locator('.workspace-leaf-content[data-type="bases"] .routine-timer-view')
-      await expect(view).toHaveAttribute('data-view-graph-id', 'default')
-      const startButton = view.locator('.routine-controls').getByRole('button', { name: 'Start' })
-      await expect(startButton).toBeVisible()
+      await openBasesView(page, viewport)
+      await expectGraph(page, 'default')
       const interact = async () => {
-        if (action !== undefined) {
-          await performPointerAction(startButton, action)
-        }
-        else {
-          await startButton.click()
-          await expect(view.locator('.routine-timer-panel h2')).toHaveText(/^Focus \d{2}:\d{2} \(running\)$/)
+        await click(page, startButton, action)
+        if (action === undefined) {
+          await expectText(page, heading, running)
         }
         await freezeTicker(page)
       }
@@ -220,35 +161,25 @@ async function executeStep(
       else {
         await interact()
       }
-      await page.screenshot({ path: pngPath })
-      const snapshot = await view.ariaSnapshot()
-      await fs.writeFile(domPath, `${snapshot}\n`, 'utf8')
+      await capture(page, { selector: timer }, pngPath, domPath)
       break
     }
 
     case '03-side-panel': {
       await dispatchAction(page, { type: 'stop' })
-      await openDefaultBasesView(page, viewport)
-      await page.locator('.workspace-leaf-content[data-type="bases"] .routine-controls').getByRole('button', { name: 'Start' }).click()
-      await expect(page.locator('.workspace-leaf-content[data-type="bases"] .routine-timer-panel h2')).toHaveText(/^Focus \d{2}:\d{2} \(running\)$/)
+      await openBasesView(page, viewport)
+      await click(page, startButton)
+      await expectText(page, heading, running)
       await freezeTicker(page)
-
       if (viewport === 'desktop') {
-        await page.locator('.side-dock-ribbon-action[aria-label="Open routine panel"]').click()
+        await click(page, { selector: '.side-dock-ribbon-action[aria-label="Open routine panel"]' })
       }
       else {
-        await evaluateObsidian(page, async (app, args: { pluginId: typeof PLUGIN_ID }) => {
-          await app.plugins.plugins[args.pluginId]!.activateView()
-        }, { pluginId: PLUGIN_ID })
+        await evaluateObsidian(page, app => app.plugins.plugins['routine-flow']!.activateView())
       }
-
-      const panel = page.locator('.routine-side-panel')
-      await expect(panel.locator('h2')).toHaveText(/^Focus \d{2}:\d{2} \(running\)$/)
-      await expect(panel.locator('.routine-queue li').first()).toBeVisible()
-      await page.screenshot({ path: pngPath })
-      const snapshot = await panel.ariaSnapshot()
-      await fs.writeFile(domPath, `${snapshot}\n`, 'utf8')
-
+      await expectText(page, '.routine-side-panel h2', /^Focus: \d{2}:\d{2} \(running\)$/)
+      await waitFor(() => visible(page, { selector: '.routine-side-panel .routine-queue li' }))
+      await capture(page, { selector: '.routine-side-panel' }, pngPath, domPath)
       if (viewport === 'mobile-phone') {
         await closeMobileSidebars(page)
       }
@@ -257,42 +188,36 @@ async function executeStep(
 
     case '04-status-bar': {
       await dispatchAction(page, { type: 'stop' })
-      await openDefaultBasesView(page, viewport)
-      await page.locator('.workspace-leaf-content[data-type="bases"] .routine-controls').getByRole('button', { name: 'Start' }).click()
-      await expect(page.locator('.workspace-leaf-content[data-type="bases"] .routine-timer-panel h2')).toHaveText(/^Focus \d{2}:\d{2} \(running\)$/)
+      await openBasesView(page, viewport)
+      await click(page, startButton)
+      await expectText(page, heading, running)
       await freezeTicker(page)
-
-      const statusBarItem = page.locator('.routine-status-bar-item')
-      await expect(statusBarItem).toBeVisible()
-      const statusBar = page.locator('.status-bar')
-      await statusBar.screenshot({ path: pngPath })
-      const snapshot = await statusBar.ariaSnapshot()
-      await fs.writeFile(domPath, `${snapshot}\n`, 'utf8')
+      await waitFor(() => visible(page, { selector: '.routine-status-bar-item' }))
+      await capture(page, { selector: '.status-bar' }, pngPath, domPath, true)
       break
     }
 
     case '05-settings-tab': {
-      if (viewport === 'desktop') {
-        const settingsPagePromise = page.context().waitForEvent('page')
-        await evaluateObsidian(page, (app, args: { pluginId: typeof PLUGIN_ID }) => {
-          app.setting.open()
-          app.setting.openTabById(args.pluginId)
-        }, { pluginId: PLUGIN_ID })
-        const settingsPage = await settingsPagePromise
-        await settingsPage.waitForLoadState('domcontentloaded')
-        await expect(settingsPage.locator('.setting-item').first()).toBeVisible()
-        await settingsPage.screenshot({ path: pngPath })
-        const snapshot = await settingsPage.locator('body').ariaSnapshot()
-        await fs.writeFile(domPath, `${snapshot}\n`, 'utf8')
-        await settingsPage.close()
+      const settings = await openSettings(page, port, PLUGIN_ID, viewport === 'mobile-phone')
+      try {
+        if (settings !== page) {
+          await collectConsole(settings, onConsoleEntry)
+        }
+        await waitFor(() => visible(settings, { selector: '.setting-item' }))
+        await capture(settings, { selector: settings === page ? '.modal.mod-settings' : 'body' }, pngPath, domPath)
       }
-      else {
-        const modal = await openMobileSettings(page, PLUGIN_ID)
-        await expect(modal.locator('.setting-item').first()).toBeVisible()
-        await page.screenshot({ path: pngPath })
-        const snapshot = await modal.ariaSnapshot()
-        await fs.writeFile(domPath, `${snapshot}\n`, 'utf8')
-        await closeMobileSettings(page)
+      finally {
+        if (settings === page) {
+          await closeMobileSettings(page)
+        }
+        else {
+          try {
+            await settings.evaluate('window.close()')
+          }
+          finally {
+            await settings.close()
+          }
+        }
       }
       break
     }
@@ -301,14 +226,16 @@ async function executeStep(
       await dispatchAction(page, { type: 'stop' })
       const note = createNote(WRITE_BACK_TASK_PATH, { type: 'work', sessions: 3 })
       const writeError = await writeNoteToVault(vaultPath, note)
-      expect(writeError).toBeUndefined()
+      if (writeError) {
+        throw writeError
+      }
 
-      await expect.poll(() =>
-        evaluateObsidian(page, (app, args: { path: string }) => {
+      await waitFor(async () =>
+        (await evaluateObsidian(page, (app, args: { path: string }) => {
           const file = app.vault.getFileByPath(args.path)
           const value: unknown = file ? app.metadataCache.getFileCache(file)?.frontmatter?.sessions : undefined
           return value
-        }, { path: WRITE_BACK_TASK_PATH })).toBe(3)
+        }, { path: WRITE_BACK_TASK_PATH })) === 3)
 
       await dispatchAction(page, { type: 'start', filePath: WRITE_BACK_TASK_PATH })
       await evaluateObsidian(page, (app, args: { pluginId: typeof PLUGIN_ID }) => {
@@ -320,45 +247,36 @@ async function executeStep(
         }
       }, { pluginId: PLUGIN_ID })
 
-      const modal = page.locator('.modal').filter({ hasText: 'Confirm write-back' })
-      await expect(modal).toBeVisible()
-      await modal.locator('.modal-title').click()
-      await expect(modal.locator('.suggestion-container')).toBeHidden()
-      await page.screenshot({ path: pngPath })
-      const snapshot = await modal.ariaSnapshot()
-      await fs.writeFile(domPath, `${snapshot}\n`, 'utf8')
-      await modal.getByRole('button', { name: 'Cancel' }).click()
-      await expect(modal).toBeHidden()
+      const modal = { selector: '.modal', text: 'Confirm write-back' }
+      await waitFor(() => visible(page, modal))
+      await click(page, { selector: '.modal .modal-title', text: 'Confirm write-back' })
+      await waitFor(async () => !await visible(page, { selector: '.modal .suggestion-container' }))
+      await capture(page, modal, pngPath, domPath)
+      await click(page, { selector: '.modal button', text: 'Cancel' })
+      await waitFor(async () => !await visible(page, modal))
       break
     }
 
     case '07-routine-replace-modal': {
       await dispatchAction(page, { type: 'stop' })
-      await openDefaultBasesView(page, viewport)
-      const view = page.locator('.workspace-leaf-content[data-type="bases"] .routine-timer-view')
-      await expect(view).toHaveAttribute('data-view-graph-id', 'default')
-
-      await page.locator('.workspace-leaf-content[data-type="bases"] .routine-controls').getByRole('button', { name: 'Start' }).click()
-      await expect(page.locator('.workspace-leaf-content[data-type="bases"] .routine-timer-panel h2')).toHaveText(/^Focus \d{2}:\d{2} \(running\)$/)
+      await openBasesView(page, viewport)
+      await expectGraph(page, 'default')
+      await click(page, startButton)
+      await expectText(page, heading, running)
       await freezeTicker(page)
-
-      await selectBasesSubView(page, 'Workout')
-      await expect(view).toHaveAttribute('data-view-graph-id', 'workout')
-
-      await page.locator('.workspace-leaf-content[data-type="bases"] .routine-controls').getByRole('button', { name: 'Switch routine' }).click()
-      const modal = page.locator('.modal').filter({ hasText: 'Replace running routine?' })
-      await expect(modal).toBeVisible()
-      await page.screenshot({ path: pngPath })
-      const snapshot = await modal.ariaSnapshot()
-      await fs.writeFile(domPath, `${snapshot}\n`, 'utf8')
-      await modal.getByRole('button', { name: 'Cancel' }).click()
-      await expect(modal).toBeHidden()
+      await openBasesView(page, viewport, 'Workout')
+      await expectGraph(page, 'workout')
+      await click(page, { selector: `${timer} .routine-controls button`, text: 'Switch routine' })
+      const modal = { selector: '.modal', text: 'Replace running routine?' }
+      await capture(page, modal, pngPath, domPath)
+      await click(page, { selector: '.modal button', text: 'Cancel' })
+      await waitFor(async () => !await visible(page, modal))
       break
     }
   }
 }
 
-test('capture walkthrough artifacts across themes and viewports', async () => {
+async function main(templateVault: string): Promise<void> {
   const defaultOutDir = path.join(ROOT_DIR, '.test-output', 'walkthrough')
   const options = readWalkthroughOptionsFromEnv(process.env, ROOT_DIR, defaultOutDir)
   const targets = buildWalkthroughTargets(options.themes, options.action === undefined ? options.viewports : ['desktop'])
@@ -373,29 +291,27 @@ test('capture walkthrough artifacts across themes and viewports', async () => {
 
   for (const target of targets) {
     const viewportSize = getViewportSize(target.viewport)
-    const port = await findFreePort()
     const pidFile = process.env.WALKTHROUGH_OBSIDIAN_PID_FILE
-    const resources = await acquireObsidian(port, port, (proc) => {
-      if (pidFile !== undefined && proc.pid !== undefined) {
-        writeFileSync(pidFile, `${proc.pid}\n`)
-      }
-    }, target.theme, options.pluginDir)
+    const resources = await launchNativeObsidian(templateVault, {
+      theme: target.theme,
+      pluginDir: options.pluginDir,
+      pidFile,
+    })
 
     try {
       let consoleEntries: readonly WalkthroughConsoleEntry[] = []
-      attachConsoleCollectors(resources.page.context(), (entry) => {
+      const onConsoleEntry = (entry: WalkthroughConsoleEntry) => {
         consoleEntries = [...consoleEntries, entry]
-      })
-
-      if (target.viewport === 'desktop') {
-        await resources.page.setViewportSize(viewportSize)
+      }
+      await collectConsole(resources.client, onConsoleEntry)
+      if (target.viewport === 'mobile-phone') {
+        await enableMobileEmulation(resources.client, viewportSize)
       }
       else {
-        await enableMobileEmulation(resources.page, { device: 'phone' })
+        await setViewport(resources.client, viewportSize)
       }
-
-      await expect.poll(() => evaluateObsidian(resources.page, app =>
-        app.vault.getMarkdownFiles().every(file => app.metadataCache.getFileCache(file) !== null)), { timeout: 30_000 }).toBe(true)
+      await waitFor(() => evaluateObsidian(resources.client, app =>
+        app.vault.getMarkdownFiles().every(file => app.metadataCache.getFileCache(file) !== null)), 30_000)
 
       for (const step of steps) {
         if (!isStepSupportedOnViewport(step, target.viewport)) {
@@ -422,12 +338,14 @@ test('capture walkthrough artifacts across themes and viewports', async () => {
         try {
           await executeStep(
             step.id,
-            resources.page,
+            resources.client,
+            resources.port,
             resources.vaultPath,
             target.viewport,
             paths.pngPath,
             paths.domPath,
             options.action,
+            onConsoleEntry,
           )
           const stepConsole = consoleEntries.slice(startIdx)
           await fs.writeFile(paths.consolePath, JSON.stringify(stepConsole, null, 2), 'utf8')
@@ -476,7 +394,7 @@ test('capture walkthrough artifacts across themes and viewports', async () => {
       }
     }
     finally {
-      await releaseObsidian(resources, port)
+      await resources.close()
       if (pidFile !== undefined) {
         await fs.rm(pidFile, { force: true })
       }
@@ -485,6 +403,7 @@ test('capture walkthrough artifacts across themes and viewports', async () => {
 
   const manifest: WalkthroughManifest = {
     schemaVersion: '1.0.0',
+    snapshotFormat: 'cdp-ax-v1',
     pluginDir: options.pluginDir,
     outDir: options.outDir,
     seed,
@@ -499,4 +418,25 @@ test('capture walkthrough artifacts across themes and viewports', async () => {
     const summary = errors.map(e => `${e.stepId} (${e.theme}-${e.viewport}): ${e.errorMessage}`).join('; ')
     throw new Error(`Walkthrough capture failed for ${errors.length} step(s): ${summary}`)
   }
+}
+
+async function run(): Promise<void> {
+  const templateVault = await fs.mkdtemp(path.join(tmpdir(), 'routine-flow-walkthrough-'))
+  try {
+    await fs.cp(path.join(ROOT_DIR, 'routine-flow-example-vault'), templateVault, { recursive: true })
+    await stripGitignoredVaultState(templateVault)
+    const errors = await rebuildGeneratedVault(templateVault)
+    if (errors.length) {
+      throw new AggregateError(errors, 'Failed to prepare walkthrough vault')
+    }
+    await main(templateVault)
+  }
+  finally {
+    await fs.rm(templateVault, { recursive: true, force: true })
+  }
+}
+
+run().catch((error: unknown) => {
+  process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`)
+  process.exit(1)
 })

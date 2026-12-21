@@ -8,7 +8,6 @@ import * as path from 'node:path'
 import * as net from 'node:net'
 import * as fs from 'node:fs/promises'
 import { terminateProcess } from './process-lifecycle'
-import { enableMobileEmulation } from '../helpers/mobile'
 import { applyViewMode, type ViewMode } from '../../scripts/appearance'
 import obsidianVersion from '../obsidian-version.json' with { type: 'json' }
 
@@ -217,7 +216,6 @@ async function releaseObsidian(
 
 type ObsidianFixtures = {
   readonly obsidianPage: ObsidianPage
-  readonly mobileObsidianPage: ObsidianPage
 }
 
 export const test = base.extend<ObsidianFixtures>({
@@ -232,24 +230,8 @@ export const test = base.extend<ObsidianFixtures>({
       await releaseObsidian(resources, port)
     }
   },
-  mobileObsidianPage: async ({ obsidianPage }, use) => {
-    await enableMobileEmulation(obsidianPage.page)
-    await use(obsidianPage)
-  },
 })
 
 export { acquireObsidian, releaseObsidian, findFreePort }
-
-export type { MobileDevice, EnableMobileEmulationOptions } from '../helpers/mobile'
-export {
-  enableMobileEmulation,
-  setMobileViewport,
-  openMobileSettings,
-  closeMobileSettings,
-  closeMobileSidebars,
-  getMobileSettingsModal,
-  expectInPageSettingsModal,
-  MOBILE_VIEWPORTS,
-} from '../helpers/mobile'
 
 export { expect }
