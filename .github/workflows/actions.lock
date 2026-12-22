@@ -27,7 +27,6 @@ workflows:
         - 'actions/checkout@v7.0.1'
         - 'oven-sh/setup-bun@v2.2.0'
     '.github/workflows/sbx-validation.yml':
-        - 'actions/cache@v6.1.0'
         - 'actions/checkout@v7.0.1'
 dependencies:
     'actions/cache@v6.1.0':
