@@ -3,51 +3,58 @@ updates:
   - package-ecosystem: "docker"
     directory: "/e2e/openshell"
     schedule:
-      interval: "weekly"
+      interval: "monthly"
+    cooldown:
+      default-days: 21
     labels:
       - "dependencies"
     commit-message:
-      prefix: "deps"
+      prefix: "build"
       include: "scope"
+    groups:
+      docker-dependencies:
+        update-types:
+          - "minor"
+          - "patch"
   - package-ecosystem: "bun"
     directory: "/"
     schedule:
-      interval: "weekly"
+      interval: "monthly"
+    cooldown:
+      default-days: 21
     open-pull-requests-limit: 25
     labels:
       - "dependencies"
       - "javascript"
     commit-message:
-      prefix: "deps"
+      prefix: "build"
+      prefix-development: "build"
       include: "scope"
     groups:
-      runtime-dependencies:
-        dependency-type: "production"
-        patterns:
-          - "*"
-      test-tooling:
-        patterns:
-          - "fast-check"
-      lint-tooling:
+      eslint-dependencies:
         patterns:
           - "eslint*"
           - "@eslint/*"
           - "@stylistic/eslint-plugin"
           - "typescript-eslint"
-          - "globals"
-      build-tooling:
-        patterns:
-          - "typescript"
-          - "tslib"
-          - "esbuild"
-          - "ts-node"
-          - "jiti"
-          - "@types/*"
-      e2e-tooling:
-        patterns:
-          - "@playwright/test"
-          - "obsidian-launcher"
-          - "commander"
+        update-types:
+          - "minor"
+          - "patch"
+      production-dependencies:
+        dependency-type: "production"
+        update-types:
+          - "minor"
+          - "patch"
+      development-dependencies:
+        dependency-type: "development"
+        exclude-patterns:
+          - "eslint*"
+          - "@eslint/*"
+          - "@stylistic/eslint-plugin"
+          - "typescript-eslint"
+        update-types:
+          - "minor"
+          - "patch"
     ignore:
       # typescript-eslint hard-caps its peer dep at "typescript <6.1.0"
       # (typescript-eslint#12518, closed as not-planned) and ts-node needs
@@ -58,21 +65,41 @@ updates:
     directory: "/docs"
     schedule:
       interval: "monthly"
+    cooldown:
+      default-days: 21
     open-pull-requests-limit: 10
     labels:
       - "dependencies"
       - "javascript"
     commit-message:
-      prefix: "deps"
+      prefix: "build"
+      prefix-development: "build"
       include: "scope"
     groups:
-      docs-dependencies:
+      docusaurus-dependencies:
         patterns:
-          - "*"
+          - "@docusaurus/*"
+        update-types:
+          - "minor"
+          - "patch"
+      docs-production-dependencies:
+        dependency-type: "production"
+        exclude-patterns:
+          - "@docusaurus/*"
+        update-types:
+          - "minor"
+          - "patch"
+      docs-development-dependencies:
+        dependency-type: "development"
+        exclude-patterns:
+          - "@docusaurus/*"
+        update-types:
+          - "minor"
+          - "patch"
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
-      interval: "weekly"
+      interval: "monthly"
     cooldown:
       default-days: 21
     open-pull-requests-limit: 5
@@ -80,6 +107,9 @@ updates:
       - "dependencies"
       - "github_actions"
     commit-message:
-      prefix: "deps"
+      prefix: "ci"
       include: "scope"
-
+    groups:
+      actions-dependencies:
+        patterns:
+          - "*"
