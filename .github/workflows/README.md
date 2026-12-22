@@ -44,7 +44,7 @@ gh actions-lock --verify-local
 - [`pr-title.yml`](pr-title.yml): runs on `pull_request` (`opened`, `edited`, `synchronize`, `reopened`). Job `validate` runs `amannn/action-semantic-pull-request@v6.1.2` for types `feat`, `fix`, `perf`, `deps`, `docs`, `infra`, `build`, `ci`, `chore`, `test`, `refactor`, `style`, and `revert`.
 - [`release-please.yml`](release-please.yml): runs on `push` to `main`. Job `release-please` (outputs `release-created`, `tag`) invokes `googleapis/release-please-action@v5.0.0`, and job `publish` (`needs: release-please`) calls [`release.yml`](release.yml) with `tag`.
 - [`release.yml`](release.yml): reusable (`workflow_call`) and manual (`workflow_dispatch`) workflow accepting required string input `inputs.tag`. Job `release` checks out `refs/tags/${{ inputs.tag }}`, runs `bun run build`, and publishes the release.
-- [`sbx-validation.yml`](sbx-validation.yml): runs on `push` (`main`) and `pull_request` (`**`) for `.sbx/**`, `.mise/**`, and `.github/workflows/sbx-validation.yml`, weekly `schedule` (`"0 4 * * 1"`), and `workflow_dispatch`. Job `validate` installs `sbx` (`SBX_VERSION: "v0.50.0"`) and runs `sbx kit validate .sbx/kit --offline`.
+- [`sbx-validation.yml`](sbx-validation.yml): runs on `push` (`main`) and `pull_request` (`**`) for `.sbx/**`, `.mise/**`, and `.github/workflows/sbx-validation.yml`, weekly `schedule` (`"0 4 * * 1"`), and `workflow_dispatch`. Job `validate` checks `.sbx/kit/install.sh` syntax (`sh -n`) and builds `.sbx/kit/Dockerfile` (`docker build`).
 
 ## Invariants
 

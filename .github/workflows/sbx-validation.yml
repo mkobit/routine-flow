@@ -21,9 +21,6 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
-env:
-  SBX_VERSION: "v0.50.0"
-
 permissions: {}
 
 jobs:
@@ -36,23 +33,8 @@ jobs:
       - name: Checkout repo
         uses: actions/checkout@v7.0.1
 
-      - name: Cache sbx deb package
-        uses: actions/cache@v6.1.0
-        id: sbx-deb-cache
-        with:
-          path: /tmp/sbx.deb
-          key: sbx-${{ env.SBX_VERSION }}-deb
+      - name: Check v3 mixin shell syntax
+        run: sh -n .sbx/kit/install.sh
 
-      - name: Download sbx CLI
-        if: steps.sbx-deb-cache.outputs.cache-hit != 'true'
-        run: gh release download "${SBX_VERSION}" --repo docker/sbx-releases --pattern "DockerSandboxes-linux-amd64-ubuntu2404.deb" --output /tmp/sbx.deb
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Install sbx CLI
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y /tmp/sbx.deb
-
-      - name: Validate Docker Sandbox kit
-        run: sbx kit validate .sbx/kit --offline
+      - name: Build v3 mixin scratch image
+        run: docker build --file .sbx/kit/Dockerfile .sbx/kit

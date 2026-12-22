@@ -1,8 +1,17 @@
 schemaVersion: "1"
-name: "routine-flow-codex"
-agent: codex
+args:
+  agent:
+    default: codex
+    description: Coding agent to run in the sandbox
+  kitsDir:
+    required: true
+    description: Absolute path to shared SBX capability mixins (for example $HOME/.local/share/sbx-kits)
+agent: ${{ env.args.agent }}
 workspace:
   path: ..
   clone: false
 kits:
+  - ${{ env.args.kitsDir }}/personal-base
+  - ${{ env.args.kitsDir }}/xvfb-electron
+  - ${{ env.args.kitsDir }}/beads
   - ./kit
