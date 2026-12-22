@@ -17,4 +17,4 @@ Repository automation configuration for Dependabot ([dependabot.yml](dependabot.
 ## Side Effects
 
 - [`dependabot.yml:open-pull-requests-limit`](dependabot.yml): opens automated dependency PRs with `deps` commit prefixes (capped at 25 for root `bun`, 10 for `/docs` `bun`, and 5 for `github-actions`).
-- Workflows under [workflows/](workflows/README.md) upload build, coverage, and Playwright artifacts, publish GitHub Pages, write PR commit statuses, and manage GitHub releases.
+- Workflows under [workflows/](workflows/README.md) upload build, coverage, and Playwright artifacts, publish GitHub Pages, and manage GitHub releases.
