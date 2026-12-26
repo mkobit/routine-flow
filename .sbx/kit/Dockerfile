@@ -1,7 +1,7 @@
 FROM public.ecr.aws/docker/library/debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS builder
 
 ARG TARGETARCH
-ARG BUN_VERSION=1.4.5
+ARG BUN_VERSION=1.5.0
 
 ENV DEBIAN_FRONTEND=noninteractive
 
@@ -10,8 +10,8 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/* \
     && arch="${TARGETARCH:-amd64}" \
     && case "$arch" in \
-        amd64) bun_arch="x64"; sha="94559b3b528995a49452f9f2404cec74f2efd7d06e0a000a8cd214b02c3666eb" ;; \
-        arm64) bun_arch="aarch64"; sha="18656a3bf0ea5641f5796ae4213b75255579a70a0fded2f337933785568cdf84" ;; \
+        amd64) bun_arch="x64"; sha="a88270d43012c3dd0bf41f1977af753851c383b179c889ae1dba822c43533b8e" ;; \
+        arm64) bun_arch="aarch64"; sha="24f0230bcb70747cf48920197a22ba4e057d67636381a3a764b6a77f7062f159" ;; \
         *) echo "Unsupported TARGETARCH: $arch" >&2; exit 1 ;; \
     esac \
     && archive="bun-linux-${bun_arch}.zip" \
