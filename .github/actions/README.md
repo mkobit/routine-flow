@@ -5,11 +5,10 @@ Shared composite actions invoked by repository workflows.
 ## Interface
 
 - [`setup-env/action.yml:name`](setup-env/action.yml) (`Setup Bun and Install`): composite action (`runs.using: "composite"`) that installs Bun and workspace dependencies.
-- [`setup-env/action.yml:inputs.bun-version-file`](setup-env/action.yml): optional path to the file specifying the Bun version; defaults to `package.json`.
 
 ## Invariants
 
-- [`setup-env/action.yml:runs.steps`](setup-env/action.yml): pins `oven-sh/setup-bun@v2.2.0` to read `inputs.bun-version-file` before running `bun install` in `bash`.
+- [`setup-env/action.yml:runs.steps`](setup-env/action.yml): uses `jdx/mise-action@v5.4.0` to install only the Bun version from [`.mise/config.toml`](../../.mise/config.toml), checked against `.mise/mise.lock`, before running `bun install` in `bash`.
 
 ## Side Effects
 
