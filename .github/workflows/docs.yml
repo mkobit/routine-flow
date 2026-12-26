@@ -28,9 +28,10 @@ jobs:
               uses: actions/configure-pages@v6.0.0
 
             - name: Install Bun
-              uses: oven-sh/setup-bun@v2.2.0
+              uses: jdx/mise-action@v5.4.0
               with:
-                  bun-version-file: package.json
+                  version: v2026.11.15
+                  install_args: bun
             - name: Install dependencies
               run: bun install
 
