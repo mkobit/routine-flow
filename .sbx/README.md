@@ -14,7 +14,7 @@ Docker Sandbox (`sbx`) environment definitions and thin v3 project mixin for run
 ## Invariants
 
 - [`sbxenv.yaml`](sbxenv.yaml): sets `workspace.clone: false`, parameterizes `agent` (for example `codex`, `claude`, or `shell`), and keeps secrets, PEM keys, and host credential mounts out of tracked files.
-- [`kit/Dockerfile`](kit/Dockerfile): ends in `FROM scratch`, pins `BUN_VERSION=1.4.5` with SHA-256 verification for `amd64` and `arm64`, and copies `bun`, `bunx`, and `install.sh` without `ENTRYPOINT`, `CMD`, `USER`, or `WORKDIR`.
+- [`kit/Dockerfile`](kit/Dockerfile): ends in `FROM scratch`, pins `BUN_VERSION=1.5.0` with SHA-256 verification for `amd64` and `arm64`, and copies `bun`, `bunx`, and `install.sh` without `ENTRYPOINT`, `CMD`, `USER`, or `WORKDIR`.
 - [`kit/spec.yaml`](kit/spec.yaml): restricts project runtime egress to `bun.sh`, `registry.npmjs.org`, `releases.obsidian.md`, `github.com`, `api.github.com`, `*.githubusercontent.com`, and `mise.jdx.dev`.
 
 ## Side Effects
