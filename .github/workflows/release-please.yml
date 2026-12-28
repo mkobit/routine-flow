@@ -16,6 +16,8 @@ jobs:
     name: Manage release PR
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # Holds RELEASE_PLEASE_TOKEN for main only.
+    environment: release-please
     permissions:
       contents: read
     outputs:
