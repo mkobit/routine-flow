@@ -32,6 +32,16 @@ These rules override the merge steps in "Session Completion" below.
 - Never merge a release-please PR (branch `release-please--branches--main`) or enable auto-merge on one. The maintainer merges these PRs manually.
 - Never publish a release or run the Release workflow, which publishes one.
 
+## Pull request titles
+
+Use the PR title as the squash commit title. Release Please reads that commit, and its type controls the changelog.
+Select the type by the effect on plugin users:
+
+- Use `feat:`, `fix:`, or `perf:` for a change in plugin behavior.
+- Use `docs:` only for documentation that plugin users read.
+- Use `ci:`, `test:`, `build:`, `refactor:`, or `chore:` for tooling, tests, and agent instructions. The changelog hides these types, and they do not open a release PR.
+- Do not put a behavior change in a `deps:` PR. The changelog then does not explain it.
+
 <!-- BEGIN BEADS INTEGRATION v:1 profile:minimal hash:ccf33ec3 -->
 ## Beads Issue Tracker
 
