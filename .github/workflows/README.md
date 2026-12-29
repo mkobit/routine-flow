@@ -42,7 +42,7 @@ gh actions-lock --verify-local
 - [`actions-lock.yml`](actions-lock.yml): runs on `push` (`main`), `pull_request` (`**`), and `workflow_dispatch`. Job `verify` runs `github/gh-actions-lock@verify/v0.5.1`.
 - [`docs.yml`](docs.yml): runs on `push` (`main`), `pull_request` (`**`) for `docs/**`, and `workflow_dispatch`. Defines jobs `build` (runs `bun install` and `bun run build` in `docs`) and `deploy` (`needs: build`).
 - [`pr-title.yml`](pr-title.yml): runs on `pull_request` (`opened`, `edited`, `synchronize`, `reopened`). Job `validate` runs `amannn/action-semantic-pull-request@v6.1.2` for types `feat`, `fix`, `perf`, `deps`, `docs`, `infra`, `build`, `ci`, `chore`, `test`, `refactor`, `style`, and `revert`.
-- [`release-please.yml`](release-please.yml): runs on `push` to `main`. Job `release-please` (outputs `release-created`, `tag`) invokes `googleapis/release-please-action@v5.0.0`, and job `publish` (`needs: release-please`) calls [`release.yml`](release.yml) with `tag`.
+- [`release-please.yml`](release-please.yml): runs on `push` to `main`. Job `release-please` (outputs `release-created`, `tag`) runs [`run-release-please.ts`](../../scripts/release/run-release-please.ts) to open or update the release PR or to create the tag and draft release, and job `publish` (`needs: release-please`) calls [`release.yml`](release.yml) with `tag`.
 - [`release.yml`](release.yml): reusable (`workflow_call`) and manual (`workflow_dispatch`) workflow accepting required string input `inputs.tag`. Job `release` checks out `refs/tags/${{ inputs.tag }}`, runs `bun run build`, and publishes the release.
 - [`sbx-validation.yml`](sbx-validation.yml): runs on `push` (`main`) and `pull_request` (`**`) for `.sbx/**`, `.mise/**`, and `.github/workflows/sbx-validation.yml`, weekly `schedule` (`"0 4 * * 1"`), and `workflow_dispatch`. Job `validate` checks `.sbx/kit/install.sh` syntax (`sh -n`) and builds `.sbx/kit/Dockerfile` (`docker build`).
 
@@ -50,7 +50,8 @@ gh actions-lock --verify-local
 
 - [`actions.lock:workflows`](actions.lock) and [`actions-lock.yml:jobs.verify`](actions-lock.yml): all workflow action references must match their pinned entries in `actions.lock`.
 - [`ci.yml:jobs.e2e`](ci.yml): depends on `build`, downloads `needs.build.outputs.artifact-name`, and caches `.obsidian-cache` keyed by `bun.lock` and `e2e/obsidian-version.json`.
-- [`release-please.yml:jobs.release-please`](release-please.yml) and [`release.yml:jobs.release`](release.yml): validate CalVer versions with `scripts/release/validate-calver.sh` and require `manifest.json` `.version` to match the release version; [`release.yml:jobs.release`](release.yml) requires the GitHub release to be a draft (`isDraft == true`) before uploading assets.
+- [`release-please.yml:jobs.release-please`](release-please.yml): installs only the locked dependencies, runs no lifecycle scripts, and gives `RELEASE_PLEASE_TOKEN` only to the step that runs Release Please.
+- [`release.yml:jobs.release`](release.yml): validates the CalVer tag with `scripts/release/validate-calver.sh`, requires `manifest.json` `.version` to match the tag, and requires the GitHub release to be a draft (`isDraft == true`) before uploading assets.
 - [`actions-lock.yml:permissions`](actions-lock.yml), [`pr-title.yml:permissions`](pr-title.yml), [`release-please.yml:permissions`](release-please.yml), [`release.yml:permissions`](release.yml), and [`sbx-validation.yml:permissions`](sbx-validation.yml): default `permissions: {}` at workflow level and grant only required per-job scopes.
 
 ## Side Effects
