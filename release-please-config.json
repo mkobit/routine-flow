@@ -1,11 +1,11 @@
 {
   "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+  "bootstrap-sha": "e7a89862efd488b47a859951b7d1f5f654c5cee3",
   "packages": {
     ".": {
       "release-type": "simple",
       "versioning": "calver",
       "prerelease": true,
-      "bootstrap-sha": "e7a89862efd488b47a859951b7d1f5f654c5cee3",
       "include-v-in-tag": false,
       "draft": true,
       "force-tag-creation": true,
