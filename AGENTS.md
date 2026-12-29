@@ -31,6 +31,7 @@ These rules override the merge steps in "Session Completion" below.
 - You may merge a PR when you have permission to merge and all its checks pass.
 - Never merge a release-please PR (branch `release-please--branches--main`) or enable auto-merge on one. The maintainer merges these PRs manually.
 - Never publish a release or run the Release workflow, which publishes one.
+- PR titles use conventional commit types; see `release-please-config.json` for the types and changelog sections.
 
 <!-- BEGIN BEADS INTEGRATION v:1 profile:minimal hash:ccf33ec3 -->
 ## Beads Issue Tracker

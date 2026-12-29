@@ -1,5 +1,7 @@
 # Routine Flow
 
+[![CalVer](https://img.shields.io/badge/CalVer-YYYY.M.D-blue)](#release-policy)
+
 A customizable routine timer for Obsidian, built as a native [Bases](https://help.obsidian.md/bases) view.
 The underlying model is a generic phase graph, not a hardcoded 25/5 cycle — a "routine" note can describe any sequence of timed or rep-based phases (a workout, a standup, a study block), so the timer isn't limited to classic Pomodoro.
 
@@ -50,7 +52,7 @@ See [AGENTS.md](AGENTS.md) for the full command reference, architecture notes, a
 
 ## Release policy
 
-Plugin releases use unprefixed UTC Calendar Versioning in the form `YYYY.M.D`, for example `2026.11.5`.
+Plugin releases use unprefixed UTC [Calendar Versioning](https://calver.org/) in the form `YYYY.M.D`, for example `2026.11.5`.
 Until the first stable release, each version has a `-beta.N` suffix, for example `2026.11.5-beta.1`, and is a GitHub prerelease.
 `N` starts at 1 each UTC day and increases for each more release on that day.
 Unpadded month and day values fit the three-number version format Obsidian requires.
