@@ -2,6 +2,42 @@
 
 All notable changes to Routine Flow are documented in this file.
 
+## [2027.1.1-beta.1](https://github.com/mkobit/routine-flow/compare/0.1.0...2027.1.1-beta.1) (2027-01-01)
+
+
+### Features
+
+* Add headless visual review tasks ([#428](https://github.com/mkobit/routine-flow/issues/428)) ([294183b](https://github.com/mkobit/routine-flow/commit/294183be65b303a00a2d98c2deb29bf88dba98b2))
+* Add pointer actions to visual review ([#429](https://github.com/mkobit/routine-flow/issues/429)) ([3c9a587](https://github.com/mkobit/routine-flow/commit/3c9a587cd8b3d30f8dbb184e786fd42b7ba7819d))
+
+
+### Bug fixes
+
+* complete timed phases when elapsed duration expires ([#405](https://github.com/mkobit/routine-flow/issues/405)) ([9249af4](https://github.com/mkobit/routine-flow/commit/9249af475d1f211594b1155453b4aff8f65c9137))
+* fire lifecycle hooks for self-transitions ([#407](https://github.com/mkobit/routine-flow/issues/407)) ([120177d](https://github.com/mkobit/routine-flow/commit/120177dcba907d98a13fad8214de273f269734fc))
+* keep keyboard focus on timer controls after updates ([#413](https://github.com/mkobit/routine-flow/issues/413)) ([321034b](https://github.com/mkobit/routine-flow/commit/321034b3fc0aadc7be2f90bb739966c3b407d770))
+* keep reset effective when phase queue drains (flow-efg) ([#400](https://github.com/mkobit/routine-flow/issues/400)) ([5414247](https://github.com/mkobit/routine-flow/commit/5414247c485c817f79dc6a216490a809b33c52b0))
+* polish timer phase label and accessibility attributes ([#412](https://github.com/mkobit/routine-flow/issues/412)) ([d30c9f1](https://github.com/mkobit/routine-flow/commit/d30c9f1ba3bd184ce993c704b819320e418ef276))
+* preserve active task when its note is renamed (flow-to7) ([#401](https://github.com/mkobit/routine-flow/issues/401)) ([154b19b](https://github.com/mkobit/routine-flow/commit/154b19b966935160d86f1de0f5bec32830465a28))
+* refresh active selection after Bases update ([#408](https://github.com/mkobit/routine-flow/issues/408)) ([1a496e5](https://github.com/mkobit/routine-flow/commit/1a496e5bea5f98f1f6133069db28ea029cb015ac))
+* refresh deferred tasks when due time arrives ([#406](https://github.com/mkobit/routine-flow/issues/406)) ([99320f6](https://github.com/mkobit/routine-flow/commit/99320f6d06892eb171fc3e160c043eb2a5c2eb08))
+* reject calendar units in phase countdown durations ([#409](https://github.com/mkobit/routine-flow/issues/409)) ([f3bed4f](https://github.com/mkobit/routine-flow/commit/f3bed4f9e764676f9fe6235c2821f906329e5760))
+* show valid controls after a phase or routine ends ([#410](https://github.com/mkobit/routine-flow/issues/410)) ([d7ead08](https://github.com/mkobit/routine-flow/commit/d7ead087629c6fded050ba55c13b79903aac2526))
+
+
+### Dependency updates
+
+* **deps:** bump oven/bun from 1.4.5 to 1.5.0 in /e2e/openshell ([#437](https://github.com/mkobit/routine-flow/issues/437)) ([96caa36](https://github.com/mkobit/routine-flow/commit/96caa362e310e3aade26425962634c504a185d13))
+
+
+### Documentation
+
+* **agents:** audit and streamline agent context files ([#419](https://github.com/mkobit/routine-flow/issues/419)) ([780f165](https://github.com/mkobit/routine-flow/commit/780f16590ce5bd26e5d69c5699b92c560019b17a))
+* bootstrap directory README contracts ([#420](https://github.com/mkobit/routine-flow/issues/420)) ([e225d72](https://github.com/mkobit/routine-flow/commit/e225d72c02a63841780fadc8b42d32a0fbcce161))
+* **design:** design OpenShell walkthrough comparison workflow ([#402](https://github.com/mkobit/routine-flow/issues/402)) ([24a3b48](https://github.com/mkobit/routine-flow/commit/24a3b481c364af8c52ee7d5ae7b578bf7945476e))
+* **design:** revise OpenShell walkthrough design to agent-controlled directory model ([#403](https://github.com/mkobit/routine-flow/issues/403)) ([1b12533](https://github.com/mkobit/routine-flow/commit/1b1253328deb81df4a4b685e6e8a04e106e5fe5a))
+* keep release PR merges manual ([#446](https://github.com/mkobit/routine-flow/issues/446)) ([a46c45d](https://github.com/mkobit/routine-flow/commit/a46c45dae671f181f6a20c7acbccbaaaf1f37931))
+
 ## [0.1.0](https://github.com/mkobit/routine-flow/compare/routine-flow-0.0.1...routine-flow-0.1.0) (2026-11-24)
 
 

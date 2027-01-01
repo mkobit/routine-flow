@@ -1,7 +1,7 @@
 {
   "id": "routine-flow",
   "name": "Routine Flow",
-  "version": "0.1.0",
+  "version": "2027.1.1-beta.1",
   "minAppVersion": "1.15.1",
   "description": "Customizable routine timer with Bases support.",
   "author": "mkobit",
